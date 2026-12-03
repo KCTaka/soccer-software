@@ -79,15 +79,15 @@ public:
   }
 
   /// Called by the consumer only. Discards every frame published so far, so
-  /// read() returns nullopt until the next publish(). A publish() running
-  /// concurrently with reset() may land either side of it.
-  void reset() noexcept
+  /// read() returns `latest` (nothing by default) until the next publish().
+  /// A publish() running concurrently with reset() may land either side of it.
+  void reset(const std::optional<FrameT> & latest = std::nullopt) noexcept
   {
     take_latest();
     // The middle slot is not fresh, and the back slot is overwritten before
     // it is handed off, so the front slot is the only pre-reset frame that
     // read() could still return.
-    slots_[front_].reset();
+    slots_[front_] = latest;
   }
 
 private:

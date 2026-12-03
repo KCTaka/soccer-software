@@ -82,6 +82,25 @@ TEST(LatestValueBuffer, ResetDiscardsPublishedFrames)
   EXPECT_EQ(out->words[0], 3U);
 }
 
+TEST(LatestValueBuffer, ResetToAFrameReadsItUntilTheNextPublish)
+{
+  LatestValueBuffer<TestFrame> buffer;
+  buffer.publish(make_frame(1U));
+  ASSERT_TRUE(buffer.read().has_value());  // frame 1 now in the consumer slot
+  buffer.publish(make_frame(2U));          // frame 2 pending in the middle slot
+  buffer.reset(make_frame(7U));
+  for (int i = 0; i < 2; ++i) {
+    const auto out = buffer.read();
+    ASSERT_TRUE(out.has_value()) << "read " << i;
+    EXPECT_EQ(out->words[0], 7U) << "read " << i;
+  }
+
+  buffer.publish(make_frame(3U));
+  const auto out = buffer.read();
+  ASSERT_TRUE(out.has_value());
+  EXPECT_EQ(out->words[0], 3U);
+}
+
 // Producer publishes as fast as it can while the consumer reads: every frame
 // read must be whole, and sequences must never go backwards.
 TEST(LatestValueBuffer, ConcurrentReadsAreNeverTornOrStale)
