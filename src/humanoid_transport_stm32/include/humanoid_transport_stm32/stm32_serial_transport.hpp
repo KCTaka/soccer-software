@@ -20,21 +20,9 @@
 // Real-time. exchange() is the only real-time entry point besides the two disable requests. It
 // allocates nothing, takes no lock, and waits only on an eventfd with the caller's deadline.
 //
-// Parameters (node "stm32_serial", all read once at configure, all read-only):
-//   serial_device          the master's USB CDC device, e.g. /dev/robosoccer-master (required)
-//   monitor_only           read-only: activate() connects and streams telemetry but never arms,
-//                          and every exchange() sends DISABLE for all motors (default false)
-//   handshake_timeout_s    how long configure() waits for the master to answer
-//   discovery_timeout_s    how long configure() waits for every wired joint to finish boot
-//                          discovery (leave BOOT/DISCOVERING) and report a healthy link
-//   arming_timeout_s       how long activate() waits for every motor to clear to DISABLED and then
-//                          report ENABLED, both with fresh feedback
-//   release_timeout_s      how long deactivate() waits for every motor to report DISABLED
-//   fault_grace_s          how long a motor may stay faulted after its fault reset is sent
-//   joints.<name>.chain, .motor, .direction_sign, .zero_offset_rad
-//                          where each manifest joint lives and its angle convention
-// direction_sign and zero_offset_rad have no default: a plausible-looking default is exactly the
-// kind of value that goes unnoticed until the joint runs the wrong way.
+// Parameters: node "stm32_serial", read once at configure. src/stm32_serial_parameters.yaml
+// declares them, and src/stm32_joint_wiring_parameters.yaml each manifest joint's, under
+// joints.<name>.
 #ifndef HUMANOID_TRANSPORT_STM32__STM32_SERIAL_TRANSPORT_HPP_
 #define HUMANOID_TRANSPORT_STM32__STM32_SERIAL_TRANSPORT_HPP_
 
@@ -61,21 +49,22 @@ namespace humanoid::transport_stm32
 class Stm32SerialTransport : public transport::ActuatorTransport
 {
 public:
-  /// Everything configure() reads from ROS parameters, as plain values.
+  /// Everything configure() reads from ROS parameters, as plain values. The parameter schemas
+  /// hold the defaults.
   struct Parameters
   {
     std::string serial_device;
     /// Read-only mode: activate() connects and streams telemetry but never runs the arming
     /// sequence, and every exchange() sends DISABLE for all motors. Nothing ever arms.
     bool monitor_only{false};
-    std::chrono::milliseconds handshake_timeout{2000};
+    std::chrono::milliseconds handshake_timeout{};
     /// How long configure() waits for every wired joint to leave BOOT/DISCOVERING and report a
     /// healthy link. The firmware's boot discovery can take seconds; an empty (unwired) chain is
     /// not checked, so its slow discovery never blocks configure.
-    std::chrono::milliseconds discovery_timeout{3000};
-    std::chrono::milliseconds arming_timeout{3000};
-    std::chrono::milliseconds release_timeout{1000};
-    std::chrono::milliseconds fault_grace{500};
+    std::chrono::milliseconds discovery_timeout{};
+    std::chrono::milliseconds arming_timeout{};
+    std::chrono::milliseconds release_timeout{};
+    std::chrono::milliseconds fault_grace{};
     /// One entry per manifest joint, in manifest order.
     std::vector<JointWiring> wiring;
   };
@@ -127,8 +116,7 @@ public:
 
 private:
   // --- configure() steps, in order ---
-  [[nodiscard]] std::optional<Parameters> declare_parameters(
-    const transport::JointManifest & joints);
+  [[nodiscard]] std::optional<Parameters> read_parameters(const transport::JointManifest & joints);
   [[nodiscard]] bool check_manifests(
     const Parameters & parameters, const transport::JointManifest & joints,
     const transport::SafetyManifest & safety);

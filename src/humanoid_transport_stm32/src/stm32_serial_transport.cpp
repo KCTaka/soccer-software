@@ -9,14 +9,13 @@
 #include <cmath>
 #include <cstring>
 #include <iostream>
-#include <limits>
 #include <string_view>
 #include <thread>
 #include <utility>
 
-#include <rclcpp/rclcpp.hpp>
-
 #include "humanoid_transport/timing.hpp"
+#include "humanoid_transport_stm32/stm32_joint_wiring_parameters.hpp"
+#include "humanoid_transport_stm32/stm32_serial_parameters.hpp"
 #include "pluginlib/class_list_macros.hpp"
 
 namespace
@@ -50,7 +49,7 @@ Stm32SerialTransport::~Stm32SerialTransport()
 bool Stm32SerialTransport::configure(
   const transport::JointManifest & joints, const transport::SafetyManifest & safety)
 {
-  const auto parameters = declare_parameters(joints);
+  const auto parameters = read_parameters(joints);
   return parameters && configure_with(*parameters, joints, safety);
 }
 
@@ -320,94 +319,36 @@ transport::HealthSnapshot Stm32SerialTransport::health_snapshot() const noexcept
 // configure() steps, in call order
 // ===========================================================================
 
-std::optional<Stm32SerialTransport::Parameters> Stm32SerialTransport::declare_parameters(
+std::optional<Stm32SerialTransport::Parameters> Stm32SerialTransport::read_parameters(
   const transport::JointManifest & joints)
 {
-  // A fresh node per configure(): declare_parameter() throws if a name is declared twice, and a
-  // reconfigure must re-read the overrides. The old node is destroyed (joining its executor)
-  // before the new one exists, so two "stm32_serial" nodes are never alive at once.
+  // One node per configure(). The old one is destroyed (joining its executor) first, so two
+  // "stm32_serial" nodes never coexist.
   parameter_node_.reset();
   parameter_node_ = std::make_unique<ParameterNode>("stm32_serial");
   const auto & node = parameter_node_->node();
 
-  // Read once here; nothing re-reads them, so read_only makes `ros2 param set` say so instead of
-  // appearing to work.
-  const auto describe = [](const char * text) {
-      rcl_interfaces::msg::ParameterDescriptor d;
-      d.description = text;
-      d.read_only = true;
-      return d;
-    };
-
   Parameters parameters;
   try {
-    parameters.serial_device = node->declare_parameter<std::string>(
-      "serial_device", "",
-        describe("The master STM32's USB CDC device, e.g. /dev/robosoccer-master"));
-    parameters.monitor_only = node->declare_parameter<bool>(
-      "monitor_only", false,
-        describe("Read-only: activate() connects and streams but never arms; every cycle sends "
-                 "DISABLE for all motors"));
-    const Parameters defaults;
-    parameters.handshake_timeout = to_milliseconds(node->declare_parameter<double>(
-      "handshake_timeout_s",
-      std::chrono::duration<double>(defaults.handshake_timeout).count(),
-      describe("How long configure waits for the master to answer, s")));
-    parameters.discovery_timeout = to_milliseconds(node->declare_parameter<double>(
-      "discovery_timeout_s", std::chrono::duration<double>(defaults.discovery_timeout).count(),
-      describe("How long configure waits for every wired joint to finish boot discovery and "
-               "report a healthy link, s")));
-    parameters.arming_timeout = to_milliseconds(node->declare_parameter<double>(
-      "arming_timeout_s", std::chrono::duration<double>(defaults.arming_timeout).count(),
-      describe("How long activate waits for every motor to clear to DISABLED, then report "
-               "ENABLED, s")));
-    parameters.release_timeout = to_milliseconds(node->declare_parameter<double>(
-      "release_timeout_s", std::chrono::duration<double>(defaults.release_timeout).count(),
-      describe("How long deactivate waits for every motor to report DISABLED, s")));
-    parameters.fault_grace = to_milliseconds(node->declare_parameter<double>(
-      "fault_grace_s", std::chrono::duration<double>(defaults.fault_grace).count(),
-      describe("How long a motor may stay faulted after its fault reset is sent, s")));
-
-    // Per joint. Chain, motor, sign and offset have no usable default: a value that merely looks
-    // plausible would go unnoticed until the joint ran the wrong way. -1 and NaN are rejected by
-    // make_layout and named in its message.
-    constexpr double kUnsetOffset = std::numeric_limits<double>::quiet_NaN();
+    const auto ros = stm32_serial_parameters::ParamListener(node).get_params();
+    parameters.serial_device = ros.serial_device;
+    parameters.monitor_only = ros.monitor_only;
+    parameters.handshake_timeout = to_milliseconds(ros.handshake_timeout_s);
+    parameters.discovery_timeout = to_milliseconds(ros.discovery_timeout_s);
+    parameters.arming_timeout = to_milliseconds(ros.arming_timeout_s);
+    parameters.release_timeout = to_milliseconds(ros.release_timeout_s);
+    parameters.fault_grace = to_milliseconds(ros.fault_grace_s);
     for (std::uint8_t i = 0; i < joints.joint_count; ++i) {
-      const std::string prefix = std::format("joints.{}.", joints.joints[i].name.data());
-      JointWiring wiring;
-      const auto chain = node->declare_parameter<std::int64_t>(
-        prefix + "chain", -1,
-          describe("Firmware chain id (the slave STM32) the joint's motor is on"));
-      const auto motor = node->declare_parameter<std::int64_t>(
-        prefix + "motor", -1, describe("Index of the joint's motor within its chain"));
-      const auto sign = node->declare_parameter<std::int64_t>(
-        prefix + "direction_sign", 0,
-          describe("+1 or -1: joint = sign * (wire - zero_offset_rad)"));
-      wiring.zero_offset_rad = node->declare_parameter<double>(
-        prefix + "zero_offset_rad", kUnsetOffset,
-        describe("Wire angle, rad, at the joint's zero pose"));
-      // Out-of-range values are carried into the wiring as impossible indices so make_layout
-      // reports them by joint name, instead of wrapping silently in a narrower type.
-      wiring.chain = static_cast<std::uint8_t>(std::clamp<std::int64_t>(chain, 0, 255));
-      wiring.motor = static_cast<std::uint8_t>(std::clamp<std::int64_t>(motor, 0, 255));
-      if (chain < 0 || motor < 0) {
-        fail(std::format(
-            "parameters '{}chain' and '{}motor' are required for joint '{}'", prefix, prefix,
-            joints.joints[i].name.data()));
-        return std::nullopt;
-      }
-      wiring.direction_sign = static_cast<std::int8_t>(std::clamp<std::int64_t>(sign, -128, 127));
-      parameters.wiring.push_back(wiring);
+      const auto wiring = stm32_joint_wiring_parameters::ParamListener(
+        node, std::format("joints.{}", joints.joints[i].name.data())).get_params();
+      parameters.wiring.push_back(
+        {.chain = static_cast<std::uint8_t>(wiring.chain),
+          .motor = static_cast<std::uint8_t>(wiring.motor),
+          .direction_sign = static_cast<std::int8_t>(wiring.direction_sign),
+          .zero_offset_rad = wiring.zero_offset_rad});
     }
-  } catch (const rclcpp::exceptions::InvalidParameterTypeException & e) {
-    // Typical cause: an integer literal in YAML (1) where a double (1.0) is expected, or the
-    // reverse.
-    fail(std::format("parameter type mismatch: {}", e.what()));
-    return std::nullopt;
-  }
-
-  if (parameters.serial_device.empty()) {
-    fail("parameter 'serial_device' is not set");
+  } catch (const std::exception & e) {
+    fail(e.what());
     return std::nullopt;
   }
   // Serviced only once every parameter is declared.

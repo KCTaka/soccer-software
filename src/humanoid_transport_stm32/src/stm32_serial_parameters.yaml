@@ -1,0 +1,53 @@
+# ROS parameters of the "stm32_serial" node, for generate_parameter_library. Read once at
+# configure, so all are read-only. Each manifest joint's wiring is stm32_joint_wiring_parameters,
+# under joints.<name>.
+humanoid::transport_stm32::stm32_serial_parameters:
+  serial_device:
+    type: string
+    read_only: true
+    description: "The master STM32's USB CDC device, e.g. /dev/robosoccer-master"
+    validation:
+      not_empty<>: []
+  monitor_only:
+    type: bool
+    default_value: false
+    read_only: true
+    description: "Read-only: activate() connects and streams telemetry but never arms, and every
+      cycle sends DISABLE for all motors"
+  handshake_timeout_s:
+    type: double
+    default_value: 2.0
+    read_only: true
+    description: "How long configure waits for the master to answer, s"
+    validation:
+      gt<>: [0.0]
+  discovery_timeout_s:
+    type: double
+    default_value: 3.0
+    read_only: true
+    description: "How long configure waits for every wired joint to finish boot discovery and
+      report a healthy link, s"
+    validation:
+      gt<>: [0.0]
+  arming_timeout_s:
+    type: double
+    default_value: 3.0
+    read_only: true
+    description: "How long activate waits for every motor to clear to DISABLED, then report
+      ENABLED, s"
+    validation:
+      gt<>: [0.0]
+  release_timeout_s:
+    type: double
+    default_value: 1.0
+    read_only: true
+    description: "How long deactivate waits for every motor to report DISABLED, s"
+    validation:
+      gt<>: [0.0]
+  fault_grace_s:
+    type: double
+    default_value: 0.5
+    read_only: true
+    description: "How long a motor may stay faulted after its fault reset is sent, s"
+    validation:
+      gt<>: [0.0]

@@ -1,0 +1,27 @@
+# One manifest joint's wiring on the "stm32_serial" node, under joints.<name>., for
+# generate_parameter_library. None has a default: a value that merely looks plausible goes
+# unnoticed until the joint runs the wrong way. make_layout() checks them against the wire; the
+# bounds here are only those of JointWiring's fields.
+humanoid::transport_stm32::stm32_joint_wiring_parameters:
+  chain:
+    type: int
+    read_only: true
+    description: "Firmware chain id (the slave STM32) the joint's motor is on"
+    validation:
+      bounds<>: [0, 255]
+  motor:
+    type: int
+    read_only: true
+    description: "Index of the joint's motor within its chain"
+    validation:
+      bounds<>: [0, 255]
+  direction_sign:
+    type: int
+    read_only: true
+    description: "+1 or -1: joint = sign * (wire - zero_offset_rad)"
+    validation:
+      one_of<>: [[-1, 1]]
+  zero_offset_rad:
+    type: double
+    read_only: true
+    description: "Wire angle, rad, at the joint's zero pose"

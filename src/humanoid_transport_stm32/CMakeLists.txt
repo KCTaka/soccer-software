@@ -13,6 +13,10 @@ humanoid_set_compiler_options()
 foreach(Dependency IN ITEMS ${THIS_PACKAGE_INCLUDE_DEPENDS})
   find_package(${Dependency} REQUIRED)
 endforeach()
+find_package(generate_parameter_library REQUIRED)
+
+generate_parameter_library(stm32_serial_parameters src/stm32_serial_parameters.yaml)
+generate_parameter_library(stm32_joint_wiring_parameters src/stm32_joint_wiring_parameters.yaml)
 
 add_library(${PROJECT_NAME} SHARED
   src/joint_policy.cpp
@@ -37,6 +41,8 @@ target_link_libraries(${PROJECT_NAME} PUBLIC
   humanoid_transport::humanoid_transport
   pluginlib::pluginlib
   rclcpp::rclcpp)
+target_link_libraries(${PROJECT_NAME} PRIVATE
+  stm32_serial_parameters stm32_joint_wiring_parameters)
 
 # Export the plugin for the humanoid_transport base class package.
 pluginlib_export_plugin_description_file(humanoid_transport stm32_transport_plugin.xml)
@@ -52,6 +58,8 @@ install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
 # the hardware interface's self-describing log.
 install(FILES generated/robot_wire_gen.hpp DESTINATION include/${PROJECT_NAME})
 install(FILES generated/protocol.yaml DESTINATION share/${PROJECT_NAME})
+install(FILES src/stm32_serial_parameters.yaml src/stm32_joint_wiring_parameters.yaml
+  DESTINATION share/${PROJECT_NAME})
 install(TARGETS ${PROJECT_NAME}
   EXPORT export_${PROJECT_NAME}
   ARCHIVE DESTINATION lib

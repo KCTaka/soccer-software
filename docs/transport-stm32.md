@@ -31,7 +31,12 @@ transport to what changed.
 ## Configuration
 
 Parameters live on the transport's own node, `stm32_serial`, and are read once at configure
-(read-only). Defaults shown:
+(read-only). Their schemas,
+[stm32_serial_parameters.yaml](../src/humanoid_transport_stm32/src/stm32_serial_parameters.yaml)
+and, per joint,
+[stm32_joint_wiring_parameters.yaml](../src/humanoid_transport_stm32/src/stm32_joint_wiring_parameters.yaml),
+give each one's default, range and description; `ros2 param describe /stm32_serial <name>` shows
+the same at run time. For example:
 
 ```yaml
 stm32_serial:
@@ -39,10 +44,6 @@ stm32_serial:
     serial_device: /dev/robosoccer-master  # required
     monitor_only: false        # true: connect and stream telemetry, never arm
     handshake_timeout_s: 2.0
-    discovery_timeout_s: 3.0
-    arming_timeout_s: 3.0
-    release_timeout_s: 1.0
-    fault_grace_s: 0.5
     joints:
       left_knee_joint:
         chain: 0               # slave STM32
