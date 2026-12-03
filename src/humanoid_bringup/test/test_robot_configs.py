@@ -27,17 +27,17 @@ def test_every_configured_robot_has_a_generated_description():
 
 @pytest.mark.parametrize('robot', ROBOTS)
 def test_the_controller_commands_the_descriptions_command_joints(robot):
-    # The controller reads references by index, so its order must be the description's too.
-    assert controller(robot)['joints'] == commanded_joints(urdf(robot))
+    # A reference names its joints, so the two orders may differ.
+    assert sorted(controller(robot)['joints']) == sorted(commanded_joints(urdf(robot)))
 
 
 @pytest.mark.parametrize('robot', ROBOTS)
 def test_the_sliders_offer_only_the_commanded_joints(robot):
-    # The slider GUI publishes every movable joint of the description it is given, and the
-    # controller reads references by index: a linkage's input or coupler there would shift them.
+    # The slider GUI offers every movable joint of the description it is given. The controller
+    # ignores a linkage's input and coupler in a reference, so their sliders would do nothing.
     sliders = ET.fromstring(load_launch('leg').commanded_only(urdf_text(robot)))
     movable = [j.get('name') for j in sliders.findall('joint') if j.get('type') != 'fixed']
-    assert movable == commanded_joints(urdf(robot))
+    assert sorted(movable) == sorted(commanded_joints(urdf(robot)))
 
 
 @pytest.mark.parametrize('robot', LINKAGE_ROBOTS)

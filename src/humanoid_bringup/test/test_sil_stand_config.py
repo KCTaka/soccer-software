@@ -27,10 +27,10 @@ def test_stand_gains_give_one_value_per_joint(robot):
 
 
 @pytest.mark.parametrize('robot', ROBOTS)
-def test_keyframes_follow_the_controllers_joint_order(robot):
-    # The controller reads a reference by index, not by joint name.
+def test_keyframes_name_the_controllers_joints(robot):
+    # The controller drops a reference that lacks one of its joints or a position for it.
     keyframes = _keyframes(robot)
-    assert keyframes['joint_names'] == _controller(robot)['joints']
+    assert sorted(keyframes['joint_names']) == sorted(_controller(robot)['joints'])
     for i, frame in enumerate(keyframes['keyframes']):
         assert len(frame['positions']) == len(keyframes['joint_names']), f'keyframe {i}'
 

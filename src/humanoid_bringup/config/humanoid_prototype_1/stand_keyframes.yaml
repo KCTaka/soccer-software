@@ -1,7 +1,7 @@
 # Stand-up trajectory for humanoid_prototype_1.
 # Times in seconds. Positions in radians.
-# 16 actuated joints, ordered to match sil_stand.yaml: the controller reads references by
-# index, not by name. Each ankle is the four-bar's output, the joint controllers command.
+# The controller's 16 actuated joints (sil_stand.yaml): it drops a reference that lacks one.
+# Each ankle is the four-bar's output, the joint controllers command.
 dt: 0.005
 joint_names:
   - left_hip_pitch_joint

@@ -1,7 +1,6 @@
 # Stand-up trajectory for unitree_g1.
 # Times in seconds. Positions in radians.
-# 29 actuated joints, ordered to match sil_stand.yaml: the controller reads references by
-# index, not by name.
+# The controller's 29 actuated joints (sil_stand.yaml): it drops a reference that lacks one.
 dt: 0.005
 joint_names:
   - left_hip_pitch_joint

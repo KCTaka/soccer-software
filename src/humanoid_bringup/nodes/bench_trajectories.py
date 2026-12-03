@@ -76,9 +76,9 @@ class BenchTrajectories(Node):
             self._measured[name] = (pos, e)
 
     def _on_urdf(self, msg):
-        # The commanded joints are the <ros2_control> joints with command interfaces, in the order
-        # the controller reads references by. A linkage's input and coupler are state-only: the
-        # hardware component derives them, and a reference must not name them.
+        # The commanded joints are the <ros2_control> joints with command interfaces. A linkage's
+        # input and coupler are state-only: the hardware component derives them, and the
+        # controller ignores them in a reference.
         robot = ET.fromstring(msg.data)
         movable = [j.get("name") for c in robot.findall("ros2_control") for j in c.findall("joint")
                    if j.find("command_interface") is not None]
