@@ -31,6 +31,7 @@ struct ReferenceFrame
   bool valid{false};
   std::array<transport::JointCommand, transport::kMaxJoints> joints{};
 };
+static_assert(transport::LatestValueFrame<ReferenceFrame>);
 
 /// Thin wrapper over humanoid_transport::LatestValueBuffer<ReferenceFrame>.
 /// Producer is non-real-time; publish()/read() are safe to call from the
