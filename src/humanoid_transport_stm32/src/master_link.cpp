@@ -273,7 +273,6 @@ void MasterLink::handle_telemetry(const wire::RobotTelemetry & robot)
   previous_master_time_us_ = master_time_us;
 
   TelemetryFrame frame;
-  frame.valid = true;
   frame.received = std::chrono::steady_clock::now();
   frame.robot = robot;
 

@@ -33,7 +33,6 @@ namespace humanoid::transport_stm32
 /// One telemetry frame and the host time it arrived.
 struct TelemetryFrame
 {
-  bool valid{false};
   MonotonicStamp received{};
   wire::RobotTelemetry robot{};
 };

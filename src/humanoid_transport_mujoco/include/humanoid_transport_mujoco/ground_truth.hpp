@@ -14,7 +14,6 @@ namespace humanoid::transport_mujoco
 
 struct GroundTruthFrame
 {
-  bool valid{false};
   // The exchange() that produced it: the consumer publishes a frame once, so a stalled simulation
   // never republishes a stale pose under a fresh stamp.
   transport::CycleSequence sequence{0};

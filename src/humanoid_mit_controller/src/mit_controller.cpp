@@ -62,7 +62,6 @@ controller_interface::CallbackReturn MitImpedanceController::on_configure(
     "~/joint_references", rclcpp::QoS(1).best_effort(),
     [this](const sensor_msgs::msg::JointState::SharedPtr msg) {
       ReferenceFrame frame{};
-      frame.valid = true;
       frame.sequence = ++ref_sequence_;
       frame.stamp = std::chrono::steady_clock::now();
       frame.joint_count = static_cast<std::uint8_t>(
@@ -100,7 +99,6 @@ controller_interface::CallbackReturn MitImpedanceController::on_activate(
   // Read the state interfaces to get current positions.
   // State interfaces are ordered as state_interface_configuration() lists them.
   fallback_reference_.joint_count = static_cast<std::uint8_t>(num_joints_);
-  fallback_reference_.valid = true;
   fallback_reference_.sequence = 0U;
   fallback_reference_.stamp = std::chrono::steady_clock::now();
 

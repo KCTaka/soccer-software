@@ -17,21 +17,19 @@ using humanoid::transport::LatestValueBuffer;
 // Every word carries the same sequence number, so a torn copy is detectable.
 struct TestFrame
 {
-  bool valid{false};
   std::uint64_t words[64]{};
 };
 
 TestFrame make_frame(std::uint64_t sequence)
 {
   TestFrame frame;
-  frame.valid = true;
   for (auto & word : frame.words) {
     word = sequence;
   }
   return frame;
 }
 
-TEST(LatestValueBuffer, ReadsInvalidBeforeFirstPublish)
+TEST(LatestValueBuffer, ReadsNothingBeforeFirstPublish)
 {
   LatestValueBuffer<TestFrame> buffer;
   EXPECT_FALSE(buffer.read().has_value());

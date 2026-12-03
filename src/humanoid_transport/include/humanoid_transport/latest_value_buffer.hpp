@@ -5,15 +5,14 @@
 // A partially written frame is never observed. No allocation, no syscall,
 // no mutex on either the publish or read path.
 //
-// FrameT must have a `bool valid` member: a default-constructed FrameT is
-// expected to read as invalid until the first publish(). FrameT must also be
-// trivially copyable, so a slot copy is a plain memcpy that cannot allocate
-// or throw.
+// FrameT must be trivially copyable, so a slot copy is a plain memcpy that
+// cannot allocate or throw. Each slot is a std::optional<FrameT>, so the buffer
+// itself knows whether anything has been published and a frame needs no
+// validity flag of its own.
 #ifndef HUMANOID_TRANSPORT__LATEST_VALUE_BUFFER_HPP_
 #define HUMANOID_TRANSPORT__LATEST_VALUE_BUFFER_HPP_
 
 #include <atomic>
-#include <concepts>  // NOLINT(build/include_order)
 #include <cstdint>
 #include <optional>
 #include <type_traits>
@@ -22,10 +21,7 @@ namespace humanoid::transport
 {
 
 template<typename FrameT>
-concept LatestValueFrame = requires(const FrameT & frame) {
-  {frame.valid}->std::convertible_to<bool>;
-  requires std::is_trivially_copyable_v<FrameT>;
-};  // NOLINT(readability/braces)
+concept LatestValueFrame = std::is_trivially_copyable_v<FrameT>;
 
 /// Triple-buffered latest-value SPSC.
 ///
@@ -61,8 +57,8 @@ public:
   }
 
   /// Called by the consumer only. Never blocks, never allocates.
-  /// Returns the latest frame, or nullopt if no valid frame has been
-  /// published yet (or since reset()).
+  /// Returns the latest frame, or nullopt if no frame has been published
+  /// yet (or since reset()).
   ///
   /// Returns by value (C++ Core Guidelines F.20). A caller initialising a
   /// fresh object gets the slot copied straight into it: the prvalue is
@@ -73,7 +69,7 @@ public:
   [[nodiscard]] std::optional<FrameT> read() noexcept
   {
     take_latest();
-    if (!slots_[front_].valid) {
+    if (!slots_[front_]) {
       return std::nullopt;
     }
     return slots_[front_];
@@ -88,7 +84,7 @@ public:
     // The middle slot is not fresh, and the back slot is overwritten before
     // it is handed off, so the front slot is the only pre-reset frame that
     // read() could still return.
-    slots_[front_] = FrameT{};
+    slots_[front_].reset();
   }
 
 private:
@@ -109,7 +105,7 @@ private:
     }
   }
 
-  FrameT slots_[3]{};
+  std::optional<FrameT> slots_[3]{};
   std::atomic<std::uint32_t> middle_{0U};
   std::uint32_t back_{1U};   // producer-owned
   std::uint32_t front_{2U};  // consumer-owned

@@ -302,8 +302,7 @@ void MujocoActuatorTransport::publish_ground_truth(
     return;  // a fixed base has no pose of its own
   }
   // A copy into a lock-free buffer; the TF publish happens on the publisher's thread (ADR-001).
-  GroundTruthFrame frame{
-    .valid = true, .sequence = sequence, .captured = stamp, .sim_time_s = data_->time};
+  GroundTruthFrame frame{.sequence = sequence, .captured = stamp, .sim_time_s = data_->time};
   const mjtNum * root = data_->qpos + root_qpos_adr_;  // free joint: position, then wxyz
   std::copy_n(root, frame.position.size(), frame.position.begin());
   std::copy_n(

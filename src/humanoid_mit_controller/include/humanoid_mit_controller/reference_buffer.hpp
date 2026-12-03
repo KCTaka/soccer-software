@@ -28,7 +28,6 @@ struct ReferenceFrame
   transport::CycleSequence sequence{0U};
   transport::MonotonicStamp stamp{};
   std::uint8_t joint_count{0U};
-  bool valid{false};
   std::array<transport::JointCommand, transport::kMaxJoints> joints{};
 };
 static_assert(transport::LatestValueFrame<ReferenceFrame>);
@@ -48,7 +47,7 @@ public:
   }
 
   /// Real-time. Called inside update(). Never blocks, never allocates.
-  /// Returns nullopt if no valid reference has been published yet.
+  /// Returns nullopt if no reference has been published yet.
   [[nodiscard]] std::optional<ReferenceFrame> read() noexcept
   {
     return buffer_.read();

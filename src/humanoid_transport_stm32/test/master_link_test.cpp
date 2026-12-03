@@ -62,7 +62,6 @@ TEST_F(MasterLinkTest, OpensAndReceivesStatusAndTelemetry)
 
   const auto frame = link.wait_for_frame(0, 1s);
   ASSERT_TRUE(frame.has_value());
-  EXPECT_TRUE(frame->valid);
   EXPECT_EQ(frame->robot.n_chains, 1);
   EXPECT_EQ(frame->robot.chains[0].n_motors, 2);
 
