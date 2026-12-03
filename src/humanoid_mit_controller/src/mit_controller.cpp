@@ -2,11 +2,13 @@
 
 #include "humanoid_mit_controller/mit_controller.hpp"
 
+#include <format>
 #include <span>
 
 #include <algorithm>
-#include <array>
+#include <bitset>
 #include <cmath>
+#include <string>
 #include <variant>
 
 #include "hardware_interface/types/hardware_interface_type_values.hpp"
@@ -19,6 +21,8 @@ namespace humanoid::control
 
 namespace
 {
+
+constexpr int kRejectionLogPeriodMs = 1000;
 
 double value_or_zero(std::span<const double> values, std::size_t i)
 {
@@ -73,9 +77,15 @@ controller_interface::CallbackReturn MitImpedanceController::on_configure(
   // Non-RT subscription. Callback runs on executor thread, writes to SPSC buffer.
   ref_sub_ = get_node()->create_subscription<sensor_msgs::msg::JointState>(
     "~/joint_references", rclcpp::QoS(1).best_effort(),
-    [this](const sensor_msgs::msg::JointState::SharedPtr msg) {
-      reference_buffer_.publish(make_reference(
-        std::min(msg->name.size(), num_joints_), msg->position, msg->velocity, msg->effort));
+    [this](const sensor_msgs::msg::JointState & msg) {
+      const auto reference = make_reference(msg);
+      if (const auto * error = std::get_if<std::string>(&reference)) {
+        RCLCPP_WARN_THROTTLE(
+          get_node()->get_logger(), log_clock_, kRejectionLogPeriodMs,
+          "Dropped a reference that %s; the previous one stays in force", error->c_str());
+        return;
+      }
+      reference_buffer_.publish(std::get<ReferenceFrame>(reference));
     });
 
   return controller_interface::CallbackReturn::SUCCESS;
@@ -93,7 +103,10 @@ controller_interface::CallbackReturn MitImpedanceController::on_activate(
     return controller_interface::CallbackReturn::ERROR;
   }
 
-  std::array<double, transport::kMaxJoints> positions{};
+  // Until the first reference arrives, hold the measured pose with this controller's gains: a
+  // zero-gain hold is limp, and a limp joint under load sags. This also drops any reference
+  // published before activation.
+  ReferenceFrame hold{};
   for (std::size_t j = 0U; j < num_joints_; ++j) {
     const auto position = state_interfaces_[j].get_optional();
     if (!position || !std::isfinite(*position)) {
@@ -102,13 +115,9 @@ controller_interface::CallbackReturn MitImpedanceController::on_activate(
         joint_names_[j].c_str());
       return controller_interface::CallbackReturn::ERROR;
     }
-    positions[j] = *position;
+    hold.joints[j] = joint_command(j, *position, 0.0, 0.0);
   }
-  // Until the first reference arrives, hold the measured pose with this controller's gains: a
-  // zero-gain hold is limp, and a limp joint under load sags. This also drops any reference
-  // published before activation.
-  reference_buffer_.reset(
-    make_reference(num_joints_, std::span{positions}.first(num_joints_), {}, {}));
+  reference_buffer_.reset(hold);
   return controller_interface::CallbackReturn::SUCCESS;
 }
 
@@ -205,21 +214,45 @@ std::string MitImpedanceController::interface_name(
   return s;
 }
 
-ReferenceFrame MitImpedanceController::make_reference(
-  std::size_t joint_count, std::span<const double> positions,
-  std::span<const double> velocities, std::span<const double> efforts) const
+MitImpedanceController::ReferenceOrError MitImpedanceController::make_reference(
+  const sensor_msgs::msg::JointState & msg) const
 {
   ReferenceFrame frame{};
-  for (std::size_t i = 0; i < joint_count; ++i) {
-    frame.joints[i] = transport::JointCommand{
-      .position_rad = value_or_zero(positions, i),
-      .velocity_rad_s = value_or_zero(velocities, i),
-      .effort_nm = value_or_zero(efforts, i),
-      .stiffness_nm_rad = kp_[i],
-      .damping_nm_s_rad = kd_[i],
-    };
+  std::bitset<transport::kMaxJoints> named;
+  for (std::size_t i = 0U; i < msg.name.size(); ++i) {
+    const auto joint = std::ranges::find(joint_names_, msg.name[i]);
+    if (joint == joint_names_.end()) {
+      continue;
+    }
+    const auto j = static_cast<std::size_t>(joint - joint_names_.begin());
+    if (named.test(j)) {
+      return std::format("names '{}' twice", msg.name[i]);
+    }
+    if (i >= msg.position.size()) {
+      return std::format("has no position for '{}'", msg.name[i]);
+    }
+    named.set(j);
+    frame.joints[j] = joint_command(
+      j, msg.position[i], value_or_zero(msg.velocity, i), value_or_zero(msg.effort, i));
+  }
+  for (std::size_t j = 0U; j < num_joints_; ++j) {
+    if (!named.test(j)) {
+      return std::format("lacks '{}'", joint_names_[j]);
+    }
   }
   return frame;
+}
+
+transport::JointCommand MitImpedanceController::joint_command(
+  std::size_t j, double position, double velocity, double effort) const
+{
+  return {
+    .position_rad = position,
+    .velocity_rad_s = velocity,
+    .effort_nm = effort,
+    .stiffness_nm_rad = kp_[j],
+    .damping_nm_s_rad = kd_[j],
+  };
 }
 
 }  // namespace humanoid::control
