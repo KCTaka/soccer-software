@@ -76,10 +76,12 @@ protected:
   std::uint8_t activate() {return controller_.get_node()->activate().id();}
 
   /// Publishes a reference and spins the controller, so its callback has taken it.
-  void send(std::vector<double> position, std::vector<double> velocity)
+  void send(
+    std::vector<std::string> names, std::vector<double> position,
+    std::vector<double> velocity = {})
   {
     sensor_msgs::msg::JointState msg;
-    msg.name = kJoints;
+    msg.name = std::move(names);
     msg.position = std::move(position);
     msg.velocity = std::move(velocity);
     publisher_->publish(msg);
@@ -145,15 +147,35 @@ TEST_F(MitController, AReferenceReplacesTheHold)
 {
   measure({0.3, -0.2});
   ASSERT_EQ(activate(), State::PRIMARY_STATE_ACTIVE);
-  send({0.1, 0.2}, {0.5, 0.6});
+  send(kJoints, {0.1, 0.2}, {0.5, 0.6});
   EXPECT_THAT(commanded(), ::testing::ElementsAre(SameTuple(tuple(0, 0.1, 0.5)),
     SameTuple(tuple(1, 0.2, 0.6))));
+}
+
+TEST_F(MitController, AReferenceIsMatchedToJointsByName)
+{
+  measure({0.3, -0.2});
+  ASSERT_EQ(activate(), State::PRIMARY_STATE_ACTIVE);
+  send({"knee", "hip"}, {0.2, 0.1}, {0.6, 0.5});
+  EXPECT_THAT(commanded(), ::testing::ElementsAre(SameTuple(tuple(0, 0.1, 0.5)),
+    SameTuple(tuple(1, 0.2, 0.6))));
+}
+
+// A whole-robot JointState may name joints this controller does not command. JointState lets it
+// leave the velocity out, which is then zero.
+TEST_F(MitController, AReferenceIgnoresOtherJoints)
+{
+  measure({0.3, -0.2});
+  ASSERT_EQ(activate(), State::PRIMARY_STATE_ACTIVE);
+  send({"hip", "ankle", "knee"}, {0.1, 9.0, 0.2});
+  EXPECT_THAT(commanded(), ::testing::ElementsAre(SameTuple(tuple(0, 0.1, 0.0)),
+    SameTuple(tuple(1, 0.2, 0.0))));
 }
 
 // A reference from before activation may be long stale; the robot may have moved since.
 TEST_F(MitController, ActivationDropsAnEarlierReference)
 {
-  send({0.1, 0.2}, {});
+  send(kJoints, {0.1, 0.2});
   measure({0.3, -0.2});
   ASSERT_EQ(activate(), State::PRIMARY_STATE_ACTIVE);
   EXPECT_THAT(commanded(), ::testing::ElementsAre(SameTuple(tuple(0, 0.3, 0.0)),
@@ -165,6 +187,35 @@ TEST_F(MitController, ActivationFailsWithoutAFiniteMeasuredPosition)
   measure({0.3, std::numeric_limits<double>::quiet_NaN()});
   EXPECT_NE(activate(), State::PRIMARY_STATE_ACTIVE);
 }
+
+struct MalformedReference
+{
+  const char * name;
+  std::vector<std::string> joints;
+  std::vector<double> position;
+};
+
+class AMalformedReference
+  : public MitController, public ::testing::WithParamInterface<MalformedReference> {};
+
+// Applied, each would command some joint to a pose nobody asked for, or leave it limp.
+TEST_P(AMalformedReference, LeavesThePreviousOneInForce)
+{
+  measure({0.3, -0.2});
+  ASSERT_EQ(activate(), State::PRIMARY_STATE_ACTIVE);
+  send(kJoints, {0.1, 0.2}, {0.5, 0.6});
+  send(GetParam().joints, GetParam().position);
+  EXPECT_THAT(commanded(), ::testing::ElementsAre(SameTuple(tuple(0, 0.1, 0.5)),
+    SameTuple(tuple(1, 0.2, 0.6))));
+}
+
+INSTANTIATE_TEST_SUITE_P(
+  EveryFlaw, AMalformedReference, ::testing::Values(
+    MalformedReference{"MissingJoint", {"hip"}, {0.7}},
+    MalformedReference{"ShortPosition", {"hip", "knee"}, {0.7}},
+    MalformedReference{"NoPosition", {"hip", "knee"}, {}},
+    MalformedReference{"JointNamedTwice", {"hip", "knee", "hip"}, {0.7, 0.8, 0.9}}),
+  [](const auto & row) {return std::string{row.param.name};});
 
 }  // namespace
 

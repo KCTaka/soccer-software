@@ -12,16 +12,16 @@
 #ifndef HUMANOID_MIT_CONTROLLER__MIT_CONTROLLER_HPP_
 #define HUMANOID_MIT_CONTROLLER__MIT_CONTROLLER_HPP_
 
-#include <span>
-
 #include <array>
 #include <chrono>
 #include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
+#include <rclcpp/clock.hpp>
 #include <rclcpp/subscription.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
 
@@ -73,16 +73,21 @@ public:
     const rclcpp::Time & time, const rclcpp::Duration & period) override;
 
 private:
+  /// A reference, or why a message gives none. (std::expected is C++23.)
+  using ReferenceOrError = std::variant<ReferenceFrame, std::string>;
+
   /// Builds the full interface name: "joint_name/suffix".
   static std::string interface_name(
     const std::string & joint, std::string_view suffix);
 
-  /// A reference for the first `joint_count` joints with this controller's gains. Joint i targets
-  /// positions[i], velocities[i] and efforts[i], or zero where a span is shorter: a JointState may
-  /// leave any of them shorter than its names, or empty.
-  ReferenceFrame make_reference(
-    std::size_t joint_count, std::span<const double> positions,
-    std::span<const double> velocities, std::span<const double> efforts) const;
+  /// The reference `msg` gives this controller's joints, matched by name, or why it gives none: a
+  /// joint missing, named twice or without a position. Other joints' names are ignored, and a
+  /// velocity or effort that `msg` leaves out is zero.
+  ReferenceOrError make_reference(const sensor_msgs::msg::JointState & msg) const;
+
+  /// Joint j's tuple: these targets with this controller's gains.
+  transport::JointCommand joint_command(
+    std::size_t j, double position, double velocity, double effort) const;
 
   // --- Parameters ---
   std::unique_ptr<mit_controller_parameters::ParamListener> parameters_;
@@ -99,9 +104,10 @@ private:
 
   // --- Non-real-time reference ingress ---
   ReferenceBuffer reference_buffer_;
-  // Declared after everything its callback captures (gains, joint count,
-  // reference_buffer_): members are destroyed in reverse order, so the
-  // subscription is torn down before the state it writes.
+  // Rate-limits the callback's warnings. Steady, because ROS time can stand still or step back.
+  rclcpp::Clock log_clock_{RCL_STEADY_TIME};
+  // Declared after everything its callback uses (joints, gains, reference_buffer_, log_clock_):
+  // members are destroyed in reverse order, so the subscription is torn down before that state.
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr ref_sub_;
 };
 
