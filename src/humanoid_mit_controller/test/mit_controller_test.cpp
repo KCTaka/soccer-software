@@ -188,6 +188,23 @@ TEST_F(MitController, ActivationFailsWithoutAFiniteMeasuredPosition)
   EXPECT_NE(activate(), State::PRIMARY_STATE_ACTIVE);
 }
 
+// Cleanup clears what the reference callback reads, and a failed transition leaves the controller
+// unconfigured too, for a configure that rewrites it. Neither may leave the callback subscribed.
+TEST_F(MitController, CleanupUnsubscribesFromReferences)
+{
+  ASSERT_EQ(publisher_->get_intra_process_subscription_count(), 1U);
+  ASSERT_EQ(controller_.get_node()->cleanup().id(), State::PRIMARY_STATE_UNCONFIGURED);
+  EXPECT_EQ(publisher_->get_intra_process_subscription_count(), 0U);
+}
+
+TEST_F(MitController, AFailedActivationUnsubscribesFromReferences)
+{
+  ASSERT_EQ(publisher_->get_intra_process_subscription_count(), 1U);
+  measure({0.3, std::numeric_limits<double>::quiet_NaN()});
+  ASSERT_EQ(activate(), State::PRIMARY_STATE_UNCONFIGURED);
+  EXPECT_EQ(publisher_->get_intra_process_subscription_count(), 0U);
+}
+
 struct MalformedReference
 {
   const char * name;

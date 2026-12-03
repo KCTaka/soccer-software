@@ -124,6 +124,8 @@ controller_interface::CallbackReturn MitImpedanceController::on_activate(
 controller_interface::CallbackReturn MitImpedanceController::on_cleanup(
   const rclcpp_lifecycle::State & /*previous_state*/)
 {
+  // First: its callback reads what is cleared below.
+  ref_sub_.reset();
   joint_names_.clear();
   num_joints_ = 0U;
   return controller_interface::CallbackReturn::SUCCESS;
@@ -132,6 +134,9 @@ controller_interface::CallbackReturn MitImpedanceController::on_cleanup(
 controller_interface::CallbackReturn MitImpedanceController::on_error(
   const rclcpp_lifecycle::State & /*previous_state*/)
 {
+  // Back to unconfigured without on_cleanup(); the next on_configure() rewrites what the
+  // callback reads.
+  ref_sub_.reset();
   return controller_interface::CallbackReturn::SUCCESS;
 }
 
