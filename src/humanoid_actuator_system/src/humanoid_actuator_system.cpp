@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "ament_index_cpp/get_package_share_directory.hpp"
+#include "humanoid_actuator_system/actuator_system_parameters.hpp"
 #include "humanoid_actuator_system/feedback_validation.hpp"
 #include "humanoid_actuator_system/hardware_contract.hpp"
 #include "humanoid_actuator_system/safety_manifest_parser.hpp"
@@ -28,10 +29,6 @@ namespace humanoid::actuator_system
 
 namespace
 {
-// ROS parameters of the component's own node, which ros2_control names after the description's
-// <ros2_control name>, lower-cased. They choose the deployment, so they have no defaults.
-constexpr char kTransportPluginParam[] = "transport_plugin";
-
 // File-local helpers. Declared here, defined at the end of this file.
 std::string_view trigger_name(safety::Trigger trigger);
 std::string_view transport_error_name(transport::TransportError error);
@@ -519,29 +516,16 @@ HumanoidActuatorSystem::ParametersOrError HumanoidActuatorSystem::read_parameter
     return std::string{"ros2_control created no node for this component; cannot declare its "
       "parameters"};
   }
-  // Read once. Nothing re-reads them, so read_only makes `ros2 param set` fail instead of
-  // appearing to work.
-  const auto describe = [](const char * text) {
-      rcl_interfaces::msg::ParameterDescriptor d;
-      d.description = text;
-      d.read_only = true;
-      return d;
-    };
-
   Parameters parameters;
   try {
-    parameters.transport_plugin = node->declare_parameter<std::string>(
-      kTransportPluginParam,
-      describe("ActuatorTransport plugin, e.g. humanoid_transport_mujoco/MujocoActuatorTransport"));
-  } catch (const rclcpp::exceptions::UninitializedStaticallyTypedParameterException & e) {
+    parameters.transport_plugin =
+      actuator_system_parameters::ParamListener(node).get_params().transport_plugin;
+  } catch (const rclcpp::exceptions::ParameterUninitializedException & e) {
     return std::format(
       "{}. Set it under '{}' in the controller_manager parameter file.", e.what(),
       node->get_fully_qualified_name());
-  } catch (const rclcpp::exceptions::InvalidParameterTypeException & e) {
-    return std::format("Parameter type mismatch: {}", e.what());
-  }
-  if (parameters.transport_plugin.empty()) {
-    return std::format("Parameter '{}' is empty", kTransportPluginParam);
+  } catch (const std::exception & e) {
+    return std::string{e.what()};
   }
 
   // The manifest location is part of the generated description; hardware_contract_violation()

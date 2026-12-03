@@ -18,6 +18,9 @@ humanoid_set_compiler_options()
 foreach(Dependency IN ITEMS ${THIS_PACKAGE_INCLUDE_DEPENDS})
   find_package(${Dependency} REQUIRED)
 endforeach()
+find_package(generate_parameter_library REQUIRED)
+
+generate_parameter_library(actuator_system_parameters src/actuator_system_parameters.yaml)
 
 add_library(${PROJECT_NAME} SHARED
   src/drive_layout.cpp
@@ -41,10 +44,12 @@ target_link_libraries(${PROJECT_NAME} PUBLIC
   rclcpp::rclcpp
   rclcpp_lifecycle::rclcpp_lifecycle
   yaml-cpp)
+target_link_libraries(${PROJECT_NAME} PRIVATE actuator_system_parameters)
 
 pluginlib_export_plugin_description_file(hardware_interface humanoid_actuator_system_plugin.xml)
 
 install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
+install(FILES src/actuator_system_parameters.yaml DESTINATION share/${PROJECT_NAME})
 install(TARGETS ${PROJECT_NAME}
   EXPORT export_${PROJECT_NAME}
   ARCHIVE DESTINATION lib

@@ -1,0 +1,10 @@
+# HumanoidActuatorSystem's ROS parameters, for generate_parameter_library. Its node is named after
+# the description's <ros2_control name>, lower-cased. They choose the deployment, not the robot, so
+# the generated description does not carry them and they have no defaults.
+humanoid::actuator_system::actuator_system_parameters:
+  transport_plugin:
+    type: string
+    read_only: true
+    description: "ActuatorTransport plugin, e.g. humanoid_transport_mujoco/MujocoActuatorTransport"
+    validation:
+      not_empty<>: []
