@@ -52,6 +52,7 @@ controller_interface::CallbackReturn MitImpedanceController::on_init()
 controller_interface::CallbackReturn MitImpedanceController::on_configure(
   const rclcpp_lifecycle::State & /*previous_state*/)
 {
+  const std::scoped_lock lock{reference_mutex_};
   const auto parameters = parameters_->get_params();
   if (parameters.joints.size() > transport::kMaxJoints) {
     RCLCPP_ERROR(
@@ -78,6 +79,10 @@ controller_interface::CallbackReturn MitImpedanceController::on_configure(
   ref_sub_ = get_node()->create_subscription<sensor_msgs::msg::JointState>(
     "~/joint_references", rclcpp::QoS(1).best_effort(),
     [this](const sensor_msgs::msg::JointState & msg) {
+      const std::scoped_lock callback_lock{reference_mutex_};
+      if (!ref_sub_) {
+        return;  // unsubscribed after the executor took this message
+      }
       const auto reference = make_reference(msg);
       if (const auto * error = std::get_if<std::string>(&reference)) {
         RCLCPP_WARN_THROTTLE(
@@ -124,7 +129,7 @@ controller_interface::CallbackReturn MitImpedanceController::on_activate(
 controller_interface::CallbackReturn MitImpedanceController::on_cleanup(
   const rclcpp_lifecycle::State & /*previous_state*/)
 {
-  // First: its callback reads what is cleared below.
+  const std::scoped_lock lock{reference_mutex_};
   ref_sub_.reset();
   joint_names_.clear();
   num_joints_ = 0U;
@@ -136,6 +141,7 @@ controller_interface::CallbackReturn MitImpedanceController::on_error(
 {
   // Back to unconfigured without on_cleanup(); the next on_configure() rewrites what the
   // callback reads.
+  const std::scoped_lock lock{reference_mutex_};
   ref_sub_.reset();
   return controller_interface::CallbackReturn::SUCCESS;
 }

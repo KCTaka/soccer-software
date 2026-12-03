@@ -16,6 +16,7 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -103,11 +104,15 @@ private:
   std::size_t num_joints_{0U};
 
   // --- Non-real-time reference ingress ---
+  // Held by the reference callback and by every transition that sets ref_sub_ or what the callback
+  // reads: resetting a subscription does not wait for its callback, which the executor may already
+  // run on another thread. update() never takes it.
+  std::mutex reference_mutex_;
   ReferenceBuffer reference_buffer_;
   // Rate-limits the callback's warnings. Steady, because ROS time can stand still or step back.
   rclcpp::Clock log_clock_{RCL_STEADY_TIME};
-  // Declared after everything its callback uses (joints, gains, reference_buffer_, log_clock_):
-  // members are destroyed in reverse order, so the subscription is torn down before that state.
+  // Declared after everything its callback uses (joints, gains, the mutex, reference_buffer_,
+  // log_clock_): members are destroyed in reverse order, so the subscription is torn down first.
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr ref_sub_;
 };
 
