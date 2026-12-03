@@ -6,9 +6,7 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cmath>
-#include <cstdint>
 #include <variant>
 
 #include "hardware_interface/types/hardware_interface_type_values.hpp"
@@ -77,8 +75,7 @@ controller_interface::CallbackReturn MitImpedanceController::on_configure(
     "~/joint_references", rclcpp::QoS(1).best_effort(),
     [this](const sensor_msgs::msg::JointState::SharedPtr msg) {
       reference_buffer_.publish(make_reference(
-        ++ref_sequence_, std::min(msg->name.size(), num_joints_), msg->position, msg->velocity,
-        msg->effort));
+        std::min(msg->name.size(), num_joints_), msg->position, msg->velocity, msg->effort));
     });
 
   return controller_interface::CallbackReturn::SUCCESS;
@@ -111,7 +108,7 @@ controller_interface::CallbackReturn MitImpedanceController::on_activate(
   // zero-gain hold is limp, and a limp joint under load sags. This also drops any reference
   // published before activation.
   reference_buffer_.reset(
-    make_reference(0U, num_joints_, std::span{positions}.first(num_joints_), {}, {}));
+    make_reference(num_joints_, std::span{positions}.first(num_joints_), {}, {}));
   return controller_interface::CallbackReturn::SUCCESS;
 }
 
@@ -209,14 +206,10 @@ std::string MitImpedanceController::interface_name(
 }
 
 ReferenceFrame MitImpedanceController::make_reference(
-  transport::CycleSequence sequence, std::size_t joint_count, std::span<const double> positions,
+  std::size_t joint_count, std::span<const double> positions,
   std::span<const double> velocities, std::span<const double> efforts) const
 {
-  ReferenceFrame frame{
-    .sequence = sequence,
-    .stamp = std::chrono::steady_clock::now(),
-    .joint_count = static_cast<std::uint8_t>(joint_count),
-  };
+  ReferenceFrame frame{};
   for (std::size_t i = 0; i < joint_count; ++i) {
     frame.joints[i] = transport::JointCommand{
       .position_rad = value_or_zero(positions, i),

@@ -7,7 +7,6 @@
 #define HUMANOID_MIT_CONTROLLER__REFERENCE_BUFFER_HPP_
 
 #include <array>
-#include <cstdint>
 
 #include "humanoid_transport/batch_types.hpp"
 #include "humanoid_transport/latest_value_buffer.hpp"
@@ -15,13 +14,10 @@
 namespace humanoid::control
 {
 
-/// A single reference frame: what the controller should command this cycle.
+/// A single reference frame: what the controller should command this cycle, in its joint order.
 /// Reuses the transport JointCommand layout for the five MIT fields.
 struct ReferenceFrame
 {
-  transport::CycleSequence sequence{0U};
-  transport::MonotonicStamp stamp{};
-  std::uint8_t joint_count{0U};
   std::array<transport::JointCommand, transport::kMaxJoints> joints{};
 };
 static_assert(transport::LatestValueFrame<ReferenceFrame>);
