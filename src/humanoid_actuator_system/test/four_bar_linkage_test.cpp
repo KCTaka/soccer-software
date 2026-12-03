@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "generated_description.hpp"
+#include "humanoid_actuator_system/feedback_validation.hpp"
 #include "humanoid_actuator_system/four_bar_linkage.hpp"
 #include "humanoid_test_support/matchers.hpp"
 #include "humanoid_transport/batch_types.hpp"
@@ -25,6 +26,7 @@ namespace
 
 using humanoid::actuator_system::FourBarLinkage;
 using humanoid::actuator_system::FourBarParameters;
+using humanoid::actuator_system::joint_state;
 using humanoid::actuator_system::testing::generated_linkages;
 using humanoid::actuator_system::testing::GeneratedLinkage;
 using humanoid::actuator_system::testing::LinkageName;
@@ -36,6 +38,8 @@ using humanoid::test_support::HoldsValue;
 using humanoid::transport::JointCommand;
 using humanoid::transport::JointFeedback;
 using ::testing::_;
+using ::testing::Each;
+using ::testing::IsNan;
 
 constexpr double kPi = std::numbers::pi;
 
@@ -304,6 +308,18 @@ TEST_P(GeneratedFourBar, ReportsTheJointsFromTheMotor)
     states.coupler.velocity_rad_s, c.coupler_per_output * states.output.velocity_rad_s);
   EXPECT_EQ(states.coupler.effort_nm, 0.0);
   EXPECT_TRUE(states.output.fresh && states.coupler.fresh);
+}
+
+TEST_P(GeneratedFourBar, ReportsNoJointFromAMotorThatIsNotFresh)
+{
+  // A pose where the loop closes, so a NaN can only come from the motor's freshness.
+  const JointFeedback motor{
+    .position_rad = linkage().from_output(0.5 * (l_->lower + l_->upper)).input_rad,
+    .velocity_rad_s = -2.0, .effort_nm = 1.1, .fresh = false};
+  const auto states = linkage().to_joints(motor);
+  EXPECT_THAT(joint_state(states.output), Each(IsNan()));
+  EXPECT_THAT(joint_state(states.input), Each(IsNan()));
+  EXPECT_THAT(joint_state(states.coupler), Each(IsNan()));
 }
 
 TEST_P(GeneratedFourBar, IsNaNWhereTheLoopCannotClose)

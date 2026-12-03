@@ -134,8 +134,8 @@ private:
   /// write() rejects the tuple as non-finite rather than send what it could read of it.
   void snapshot_commands() noexcept;
 
-  /// Writes `state` to the state interfaces of joint `slot`: the command joints first, then the
-  /// state-only joints, in DriveLayout order.
+  /// Writes `state` to the state interfaces of joint `slot`, NaN unless it is fresh
+  /// (joint_state()): the command joints first, then the state-only joints, in DriveLayout order.
   void write_state(std::size_t slot, const transport::JointFeedback & state) noexcept;
 
   void enter_protective_state(safety::Trigger trigger) noexcept;
@@ -171,7 +171,7 @@ private:
 
   // Which joints controllers command, which are only reported, and how each command reaches its
   // motor. commands_ holds the command joints' tuples; states_ the command joints' states and then
-  // the state-only joints'. A state reads NaN, the ros2_control "no value", until an exchange
+  // the state-only joints'. A state reads NaN, the ros2_control "no value", until a fresh sample
   // answers a command sent in this activation.
   DriveLayout layout_;
   std::vector<hardware_interface::CommandInterface::SharedPtr> commands_;

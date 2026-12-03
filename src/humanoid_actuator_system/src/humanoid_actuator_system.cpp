@@ -445,9 +445,9 @@ void HumanoidActuatorSystem::snapshot_commands() noexcept
 void HumanoidActuatorSystem::write_state(
   std::size_t slot, const transport::JointFeedback & state) noexcept
 {
-  constexpr auto & kFields = transport::kJointStateFields;
-  for (std::size_t f = 0; f < kFields.size(); ++f) {
-    publish(*states_[slot * kFields.size() + f], state.*kFields[f].member);
+  const auto values = joint_state(state);
+  for (std::size_t f = 0; f < values.size(); ++f) {
+    publish(*states_[slot * values.size() + f], values[f]);
   }
 }
 

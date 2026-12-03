@@ -1,6 +1,6 @@
 // Copyright 2026 UTRA-RoboSoccer
 
-#include <gtest/gtest.h>
+#include <gmock/gmock.h>
 
 #include <optional>
 
@@ -10,7 +10,12 @@ namespace
 {
 
 using humanoid::actuator_system::answers_command;
+using humanoid::actuator_system::joint_state;
 using humanoid::transport::FeedbackBatch;
+using humanoid::transport::JointFeedback;
+using ::testing::Each;
+using ::testing::ElementsAre;
+using ::testing::IsNan;
 
 constexpr std::uint8_t kJoints = 3;
 
@@ -66,6 +71,23 @@ TEST(AnswersCommand, IgnoresFreshFlagsBeyondTheManifest)
   }
   batch.joints[kJoints].fresh = true;  // not a manifest joint
   EXPECT_FALSE(answers_command(batch, kJoints, 7U));
+}
+
+TEST(JointState, ReadsAFreshSampleInFieldOrder)
+{
+  const JointFeedback sample{
+    .position_rad = 0.4, .velocity_rad_s = -1.5, .effort_nm = 2.25, .fresh = true};
+  EXPECT_THAT(joint_state(sample), ElementsAre(0.4, -1.5, 2.25));
+}
+
+TEST(JointState, ReadsNaNForASampleThatIsNotFresh)
+{
+  // Zeros, as a transport leaves a motor that did not report, and a drive's aged report: both look
+  // like a pose.
+  EXPECT_THAT(joint_state(JointFeedback{}), Each(IsNan()));
+  EXPECT_THAT(
+    joint_state(JointFeedback{.position_rad = 0.4, .velocity_rad_s = -1.5, .effort_nm = 2.25}),
+    Each(IsNan()));
 }
 
 }  // namespace
