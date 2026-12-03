@@ -153,8 +153,8 @@ ankle (`sliders:=auto`, the default, turns it on in `sil` only).
 - It publishes the slider's value on `/humanoid_mit_controller/joint_references`, within the
   ankle's ±40° URDF limits, and RViz shows the linkage from the simulated states.
 - The window is given a copy of the description with every joint the `<ros2_control>` block does
-  not command made fixed. It offers only the ankle, and never puts the horn or rod in a reference,
-  which the controller reads by index.
+  not command made fixed. It offers only the ankle: the hardware component derives the horn and
+  rod, and the controller ignores them in a reference.
 - Each drag is a step that the controller does not interpolate. Don't run `bench_trajectories`
   while the window is open, because both publish references.
 - On the real leg, `sliders:=true` with `mode:=hil` works the same way. The slider starts at 0,

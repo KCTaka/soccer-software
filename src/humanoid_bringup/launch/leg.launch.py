@@ -48,8 +48,8 @@ def _truthy(value):
 
 def commanded_only(urdf):
     """`urdf` with every joint its <ros2_control> block does not command made fixed. Given it, the
-    slider GUI offers and publishes exactly the joints the controller reads, in their order, and
-    never a linkage's input or coupler, which the hardware component derives."""
+    slider GUI offers and publishes exactly the joints the controller reads, and never a linkage's
+    input or coupler, which the hardware component derives."""
     robot = ET.fromstring(urdf)
     commanded = {j.get('name') for c in robot.findall('ros2_control') for j in c.findall('joint')
                  if j.find('command_interface') is not None}
