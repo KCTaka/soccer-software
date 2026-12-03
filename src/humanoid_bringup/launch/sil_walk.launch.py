@@ -61,7 +61,7 @@ def generate_launch_description():
                    'humanoid_mit_controller'],
         output='screen',
     )
-    # Started with the controllers, not after them. The controller's pre-reference fallback holds
+    # Started with the controllers, not after them. The controller's pre-reference hold keeps
     # the stance with the policy's stiffness, which releases the held simulation at activation,
     # and PD alone cannot balance the stance: started after the spawner, the policy loses the
     # second it takes to load, and the robot falls before its first step. Until the controller is

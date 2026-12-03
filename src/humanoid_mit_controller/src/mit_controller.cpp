@@ -2,11 +2,16 @@
 
 #include "humanoid_mit_controller/mit_controller.hpp"
 
+#include <span>
+
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <cmath>
-#include <sstream>
+#include <cstdint>
 #include <variant>
 
+#include "hardware_interface/types/hardware_interface_type_values.hpp"
 #include "humanoid_mit_controller/gains.hpp"
 #include "humanoid_mit_controller/mit_controller_parameters.hpp"
 #include "pluginlib/class_list_macros.hpp"
@@ -17,8 +22,7 @@ namespace humanoid::control
 namespace
 {
 
-// A JointState may leave position, velocity or effort shorter than name, or empty.
-double value_or_zero(const std::vector<double> & values, std::size_t i)
+double value_or_zero(std::span<const double> values, std::size_t i)
 {
   return i < values.size() ? values[i] : 0.0;
 }
@@ -72,22 +76,9 @@ controller_interface::CallbackReturn MitImpedanceController::on_configure(
   ref_sub_ = get_node()->create_subscription<sensor_msgs::msg::JointState>(
     "~/joint_references", rclcpp::QoS(1).best_effort(),
     [this](const sensor_msgs::msg::JointState::SharedPtr msg) {
-      const std::size_t joint_count = std::min(msg->name.size(), num_joints_);
-      ReferenceFrame frame{
-        .sequence = ++ref_sequence_,
-        .stamp = std::chrono::steady_clock::now(),
-        .joint_count = static_cast<std::uint8_t>(joint_count),
-      };
-      for (std::size_t i = 0; i < joint_count; ++i) {
-        frame.joints[i] = transport::JointCommand{
-          .position_rad = value_or_zero(msg->position, i),
-          .velocity_rad_s = value_or_zero(msg->velocity, i),
-          .effort_nm = value_or_zero(msg->effort, i),
-          .stiffness_nm_rad = kp_[i],
-          .damping_nm_s_rad = kd_[i],
-        };
-      }
-      reference_buffer_.publish(frame);
+      reference_buffer_.publish(make_reference(
+        ++ref_sequence_, std::min(msg->name.size(), num_joints_), msg->position, msg->velocity,
+        msg->effort));
     });
 
   return controller_interface::CallbackReturn::SUCCESS;
@@ -96,55 +87,31 @@ controller_interface::CallbackReturn MitImpedanceController::on_configure(
 controller_interface::CallbackReturn MitImpedanceController::on_activate(
   const rclcpp_lifecycle::State & /*previous_state*/)
 {
-  // Verify we received the expected number of command interfaces.
-  const std::size_t expected = num_joints_ * transport::kMitFields.size();
-  if (command_interfaces_.size() != expected) {
+  const std::size_t commands = num_joints_ * transport::kMitFields.size();
+  if (command_interfaces_.size() != commands || state_interfaces_.size() != num_joints_) {
     RCLCPP_ERROR(
       get_node()->get_logger(),
-      "on_activate: expected %zu command interfaces, got %zu",
-      expected, command_interfaces_.size());
+      "on_activate: expected %zu command and %zu state interfaces, got %zu and %zu",
+      commands, num_joints_, command_interfaces_.size(), state_interfaces_.size());
     return controller_interface::CallbackReturn::ERROR;
   }
 
-  // Build the fallback reference from the current measured state.
-  // Read the state interfaces to get current positions.
-  // State interfaces are ordered as state_interface_configuration() lists them.
-  fallback_reference_.joint_count = static_cast<std::uint8_t>(num_joints_);
-  fallback_reference_.sequence = 0U;
-  fallback_reference_.stamp = std::chrono::steady_clock::now();
-
+  std::array<double, transport::kMaxJoints> positions{};
   for (std::size_t j = 0U; j < num_joints_; ++j) {
-    auto & cmd = fallback_reference_.joints[j];
-    const std::size_t state_idx = j * transport::kJointStateFields.size();
-    if (state_idx < state_interfaces_.size()) {
-      cmd.position_rad = state_interfaces_[state_idx].get_optional().value_or(0.0);
-    } else {
-      cmd.position_rad = 0.0;
+    const auto position = state_interfaces_[j].get_optional();
+    if (!position || !std::isfinite(*position)) {
+      RCLCPP_ERROR(
+        get_node()->get_logger(), "on_activate: no measured position for '%s'",
+        joint_names_[j].c_str());
+      return controller_interface::CallbackReturn::ERROR;
     }
-    cmd.velocity_rad_s = 0.0;
-    cmd.effort_nm = 0.0;
-    // Hold at the captured position with this controller's own gains, not zeros: a zero-gain
-    // fallback is limp, and a limp hold on a loaded joint sags. kp_/kd_ are the resolved per-joint
-    // impedance gains (default_kp/default_kd when no per-joint array is given).
-    cmd.stiffness_nm_rad = kp_[j];
-    cmd.damping_nm_s_rad = kd_[j];
+    positions[j] = *position;
   }
-  have_fallback_ = true;
-
-  // Reset the reference buffer so the first update uses the fallback.
-  reference_buffer_.reset();
-
-  return controller_interface::CallbackReturn::SUCCESS;
-}
-
-controller_interface::CallbackReturn MitImpedanceController::on_deactivate(
-  const rclcpp_lifecycle::State & /*previous_state*/)
-{
-  // Command zero stiffness and damping to release the joints.
-  // This is safe because the SafetyKernel and transport handle the
-  // actual protective damping. We just stop commanding.
-  reference_buffer_.reset();
-  have_fallback_ = false;
+  // Until the first reference arrives, hold the measured pose with this controller's gains: a
+  // zero-gain hold is limp, and a limp joint under load sags. This also drops any reference
+  // published before activation.
+  reference_buffer_.reset(
+    make_reference(0U, num_joints_, std::span{positions}.first(num_joints_), {}, {}));
   return controller_interface::CallbackReturn::SUCCESS;
 }
 
@@ -189,15 +156,12 @@ MitImpedanceController::command_interface_configuration() const
 controller_interface::InterfaceConfiguration
 MitImpedanceController::state_interface_configuration() const
 {
-  // Read position, velocity, effort for each joint.
-  // These are used to build the fallback reference on activation.
+  // Each joint's position, for the hold on_activate() commands.
   controller_interface::InterfaceConfiguration config;
   config.type = controller_interface::interface_configuration_type::INDIVIDUAL;
-  config.names.reserve(num_joints_ * transport::kJointStateFields.size());
+  config.names.reserve(num_joints_);
   for (const auto & joint : joint_names_) {
-    for (const auto & field : transport::kJointStateFields) {
-      config.names.push_back(interface_name(joint, field.name));
-    }
+    config.names.push_back(interface_name(joint, hardware_interface::HW_IF_POSITION));
   }
   return config;
 }
@@ -209,29 +173,17 @@ MitImpedanceController::state_interface_configuration() const
 controller_interface::return_type MitImpedanceController::update(
   const rclcpp::Time & /*time*/, const rclcpp::Duration & /*period*/)
 {
-  const auto latest = reference_buffer_.read();
-
-  if (!latest) {
-    if (!have_fallback_) {
-      // No reference and no fallback. Write zeros to prevent uncommanded motion.
-      for (auto & interface : command_interfaces_) {
-        if (!interface.set_value(0.0)) {
-          return controller_interface::return_type::ERROR;
-        }
-      }
-      return controller_interface::return_type::OK;
-    }
+  // on_activate() seeds the buffer, so it is never empty while the controller is active.
+  const auto reference = reference_buffer_.read();
+  if (!reference) {
+    return controller_interface::return_type::ERROR;
   }
-  // Bind, don't copy: the fallback is read in place rather than copied over
-  // the latest frame (a 1.3 KB copy every cycle without a reference).
-  const ReferenceFrame & ref = latest ? *latest : fallback_reference_;
 
-  // Write all five fields for all joints from the reference.
   // Command interfaces are ordered: [joint0/pos, joint0/vel, ..., jointN/damping]
   for (std::size_t j = 0U; j < num_joints_; ++j) {
     const std::size_t base = j * transport::kMitFields.size();
     for (std::size_t f = 0U; f < transport::kMitFields.size(); ++f) {
-      const double value = ref.joints[j].*transport::kMitFields[f].member;
+      const double value = reference->joints[j].*transport::kMitFields[f].member;
       if (!command_interfaces_[base + f].set_value(value)) {
         return controller_interface::return_type::ERROR;
       }
@@ -254,6 +206,27 @@ std::string MitImpedanceController::interface_name(
   s += '/';
   s += suffix;
   return s;
+}
+
+ReferenceFrame MitImpedanceController::make_reference(
+  transport::CycleSequence sequence, std::size_t joint_count, std::span<const double> positions,
+  std::span<const double> velocities, std::span<const double> efforts) const
+{
+  ReferenceFrame frame{
+    .sequence = sequence,
+    .stamp = std::chrono::steady_clock::now(),
+    .joint_count = static_cast<std::uint8_t>(joint_count),
+  };
+  for (std::size_t i = 0; i < joint_count; ++i) {
+    frame.joints[i] = transport::JointCommand{
+      .position_rad = value_or_zero(positions, i),
+      .velocity_rad_s = value_or_zero(velocities, i),
+      .effort_nm = value_or_zero(efforts, i),
+      .stiffness_nm_rad = kp_[i],
+      .damping_nm_s_rad = kd_[i],
+    };
+  }
+  return frame;
 }
 
 }  // namespace humanoid::control

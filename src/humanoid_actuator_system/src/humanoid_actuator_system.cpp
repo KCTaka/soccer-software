@@ -327,9 +327,8 @@ hardware_interface::return_type HumanoidActuatorSystem::read(
   // Copy feedback stored by the previous write() into state interfaces.
   // No transport call here. The single exchange() happens in write().
   //
-  // On the first cycle after activation, feedback_ is zeroed, which is
-  // acceptable: the controller sees zero state and uses its fallback
-  // reference until the first write() produces real feedback.
+  // The first read() after activation has no answered feedback, so the state interfaces keep
+  // their last values (zeros before any exchange has answered).
 
   // The single judge of each cycle (ADR-002 command-loss counting): feedback that does not answer
   // the last command -- including one left stale by a failed exchange -- is a bad cycle.

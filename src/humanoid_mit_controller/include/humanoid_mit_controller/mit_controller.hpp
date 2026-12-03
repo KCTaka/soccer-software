@@ -12,6 +12,8 @@
 #ifndef HUMANOID_MIT_CONTROLLER__MIT_CONTROLLER_HPP_
 #define HUMANOID_MIT_CONTROLLER__MIT_CONTROLLER_HPP_
 
+#include <span>
+
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -53,8 +55,6 @@ public:
     const rclcpp_lifecycle::State & previous_state) override;
   controller_interface::CallbackReturn on_activate(
     const rclcpp_lifecycle::State & previous_state) override;
-  controller_interface::CallbackReturn on_deactivate(
-    const rclcpp_lifecycle::State & previous_state) override;
   controller_interface::CallbackReturn on_cleanup(
     const rclcpp_lifecycle::State & previous_state) override;
   controller_interface::CallbackReturn on_error(
@@ -77,11 +77,18 @@ private:
   static std::string interface_name(
     const std::string & joint, std::string_view suffix);
 
+  /// A reference for the first `joint_count` joints with this controller's gains. Joint i targets
+  /// positions[i], velocities[i] and efforts[i], or zero where a span is shorter: a JointState may
+  /// leave any of them shorter than its names, or empty.
+  ReferenceFrame make_reference(
+    transport::CycleSequence sequence, std::size_t joint_count, std::span<const double> positions,
+    std::span<const double> velocities, std::span<const double> efforts) const;
+
   // --- Parameters ---
   std::unique_ptr<mit_controller_parameters::ParamListener> parameters_;
   std::vector<std::string> joint_names_;
   // One gain per joint, in joint_names_ order, resolved at configure from `kp`/`kd` (or their
-  // defaults). Read by the reference subscription's callback.
+  // defaults). Every reference carries them, the activation hold included.
   std::vector<double> kp_;
   std::vector<double> kd_;
 
@@ -97,12 +104,6 @@ private:
   // ref_sequence_, reference_buffer_): members are destroyed in reverse
   // order, so the subscription is torn down before the state it writes.
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr ref_sub_;
-
-  // Fallback reference used until the first valid reference arrives.
-  // Holds the last measured position with zero velocity, zero effort,
-  // zero stiffness, zero damping. Prevents a step on activation.
-  ReferenceFrame fallback_reference_{};
-  bool have_fallback_{false};
 };
 
 }  // namespace humanoid::control
