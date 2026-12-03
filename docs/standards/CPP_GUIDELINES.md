@@ -72,11 +72,22 @@ The real-time path is `read()`, controller `update()`, `write()`, `SafetyKernel`
 - **Do not read environment variables** in C++ or launch files for anything that configures
   behaviour. They bypass type checking and range validation, are invisible to
   `ros2 param`, and silently vanish under `colcon test`, which does not inherit the shell.
-- Declare configuration as **ROS 2 parameters** with a `ParameterDescriptor` description. Mark
-  them `read_only` if they are read once at configure, so `ros2 param set` fails instead of
-  appearing to work. See `MujocoActuatorTransport::declare_parameters()`.
-- Read all parameters **once, into a plain struct**, in one place, and pass values to the
-  ROS-free steps that follow (`SimParameters`).
+- Declare a node's **ROS 2 parameters** in a `generate_parameter_library` schema,
+  `src/<node>_parameters.yaml`
+  ([mujoco_sim_parameters.yaml](../../src/humanoid_transport_mujoco/src/mujoco_sim_parameters.yaml)):
+  type, default, description, and `read_only` for a value read once at configure, so
+  `ros2 param set` fails instead of appearing to work. Give no default where no value is safe.
+  Include the generated header only in the `.cpp`, link it `PRIVATE`, and install the schema to
+  the package's share: ROS silently drops an override that nothing declares, so
+  `test_parameter_files.py` checks every key a bringup parameter file sets against the schemas
+  (two bench configs carried such dead keys).
+- Validate in the schema only what a value shows alone (not empty, positive, ±1). A rule that
+  needs other values or the model (one gain per joint, the wire's chain count) stays in a pure,
+  tested function (`resolve_gains()`, `make_layout()`) and is not repeated in the schema. Note
+  that `bounds<>` and the element validators accept NaN.
+- Read all parameters **once, into a plain struct**, in one place
+  (`MujocoActuatorTransport::read_parameters()`), and pass values to the ROS-free steps that
+  follow (`SimParameters`). The schema holds the defaults; the struct does not repeat them.
 - Put stable settings in the node's section of the ros2_control parameter file
   ([hardware_sil.yaml](../../src/humanoid_bringup/config/hardware_sil.yaml); a robot's own
   part is in `config/<robot>/sil_stand.yaml`). Expose per-run
