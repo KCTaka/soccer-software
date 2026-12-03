@@ -55,8 +55,8 @@ does the envelope/finiteness/slew checks.
 With `bench.launch.py sim:=false` running in one terminal, publish a reference trajectory from
 another. `bench_trajectories` captures the measured pose `q0` from `/joint_states`, centres the
 active joints' trajectory on their own `q0`, holds every other joint at its `q0`, and refuses to
-start if a joint is missing from `/joint_states` or the trajectory would exceed the URDF software
-limits. It ends (or, on Ctrl-C, ramps back) exactly at `q0`.
+start if a joint has no measured position on `/joint_states` (absent, or NaN) or the trajectory
+would exceed the URDF software limits. It ends (or, on Ctrl-C, ramps back) exactly at `q0`.
 
 ```bash
 # sine on one joint

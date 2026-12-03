@@ -109,9 +109,11 @@ class WalkPolicy(Node):
             self.imu = (self._now(), np.array(values[:4]), np.array(values[4:]))
 
     def _on_joints(self, msg):
-        self.joints = (self._now(), {
-            name: (msg.position[i], msg.velocity[i] if i < len(msg.velocity) else 0.0)
-            for i, name in enumerate(msg.name)})
+        joints = {name: (msg.position[i], msg.velocity[i] if i < len(msg.velocity) else 0.0)
+                  for i, name in enumerate(msg.name)}
+        # NaN is the hardware's "no measurement": it must not seed the ramp or the policy.
+        if all(math.isfinite(v) for j in self.controlled if j in joints for v in joints[j]):
+            self.joints = (self._now(), joints)
 
     def _on_cmd(self, msg):
         self.cmd = (self._now(), np.array([msg.linear.x, msg.linear.y, msg.angular.z]))

@@ -91,6 +91,11 @@ class BenchTrajectories(Node):
         self._movable = movable
 
     # --- startup ---
+    def _unmeasured(self):
+        """The commanded joints with no measured position: absent, or NaN (no measurement)."""
+        return [j for j in self._movable
+                if not math.isfinite(self._measured.get(j, (math.nan, math.nan))[0])]
+
     def _wait(self, predicate, timeout_s):
         deadline = time.monotonic() + timeout_s
         while time.monotonic() < deadline and rclpy.ok():
@@ -106,10 +111,10 @@ class BenchTrajectories(Node):
         if not self._wait(lambda: self._movable is not None, 3.0):
             return "no /robot_description within 3 s; is robot_state_publisher running?"
 
-        if not self._wait(lambda: all(j in self._measured for j in self._movable), 3.0):
-            missing = [j for j in self._movable if j not in self._measured]
-            return f"no /joint_states with all commanded joints within 3 s (missing {missing}); " \
-                   "is the robot running (bench.launch.py sim:=false, or leg.launch.py)?"
+        if not self._wait(lambda: not self._unmeasured(), 3.0):
+            return f"no measured position on /joint_states for every commanded joint within 3 s " \
+                   f"(missing {self._unmeasured()}); is the robot running (bench.launch.py " \
+                   "sim:=false, or leg.launch.py)?"
         self.q0 = {j: self._measured[j][0] for j in self._movable}
 
         for j in self.joints:
