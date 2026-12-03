@@ -14,6 +14,17 @@
 namespace humanoid::control
 {
 
+namespace
+{
+
+// A JointState may leave position, velocity or effort shorter than name, or empty.
+double value_or_zero(const std::vector<double> & values, std::size_t i)
+{
+  return i < values.size() ? values[i] : 0.0;
+}
+
+}  // namespace
+
 MitImpedanceController::MitImpedanceController() = default;
 MitImpedanceController::~MitImpedanceController() = default;
 
@@ -61,20 +72,20 @@ controller_interface::CallbackReturn MitImpedanceController::on_configure(
   ref_sub_ = get_node()->create_subscription<sensor_msgs::msg::JointState>(
     "~/joint_references", rclcpp::QoS(1).best_effort(),
     [this](const sensor_msgs::msg::JointState::SharedPtr msg) {
-      ReferenceFrame frame{};
-      frame.sequence = ++ref_sequence_;
-      frame.stamp = std::chrono::steady_clock::now();
-      frame.joint_count = static_cast<std::uint8_t>(
-        std::min(msg->name.size(), static_cast<std::size_t>(num_joints_)));
-      for (std::size_t i = 0; i < frame.joint_count && i < num_joints_; ++i) {
-        frame.joints[i].position_rad =
-        (i < msg->position.size()) ? msg->position[i] : 0.0;
-        frame.joints[i].velocity_rad_s =
-        (i < msg->velocity.size()) ? msg->velocity[i] : 0.0;
-        frame.joints[i].effort_nm =
-        (i < msg->effort.size()) ? msg->effort[i] : 0.0;
-        frame.joints[i].stiffness_nm_rad = kp_[i];
-        frame.joints[i].damping_nm_s_rad = kd_[i];
+      const std::size_t joint_count = std::min(msg->name.size(), num_joints_);
+      ReferenceFrame frame{
+        .sequence = ++ref_sequence_,
+        .stamp = std::chrono::steady_clock::now(),
+        .joint_count = static_cast<std::uint8_t>(joint_count),
+      };
+      for (std::size_t i = 0; i < joint_count; ++i) {
+        frame.joints[i] = transport::JointCommand{
+          .position_rad = value_or_zero(msg->position, i),
+          .velocity_rad_s = value_or_zero(msg->velocity, i),
+          .effort_nm = value_or_zero(msg->effort, i),
+          .stiffness_nm_rad = kp_[i],
+          .damping_nm_s_rad = kd_[i],
+        };
       }
       reference_buffer_.publish(frame);
     });
