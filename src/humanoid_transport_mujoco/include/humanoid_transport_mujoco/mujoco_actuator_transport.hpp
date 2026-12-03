@@ -84,7 +84,7 @@ private:
   };
 
   // --- configure() steps ---
-  [[nodiscard]] std::optional<SimParameters> declare_parameters();
+  [[nodiscard]] std::optional<SimParameters> read_parameters();
   [[nodiscard]] bool load_model(const std::string & mjcf_path);
 
   // --- Shared by the lifecycle and exchange() ---

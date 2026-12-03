@@ -20,10 +20,9 @@
 #include <variant>
 #include <vector>
 
-#include <rclcpp/rclcpp.hpp>
-
 #include "humanoid_transport/timing.hpp"
 #include "humanoid_transport_mujoco/mujoco_placement.hpp"
+#include "humanoid_transport_mujoco/mujoco_sim_parameters.hpp"
 
 #include "pluginlib/class_list_macros.hpp"
 
@@ -59,7 +58,7 @@ bool MujocoActuatorTransport::configure(
   initial_pose_.clear();
   root_qpos_adr_ = -1;
 
-  const auto params = declare_parameters();
+  const auto params = read_parameters();
   if (!params || !load_model(params->mjcf_path)) {
     return false;
   }
@@ -225,71 +224,31 @@ transport::HealthSnapshot MujocoActuatorTransport::health_snapshot() const noexc
 // Private helpers
 // ===========================================================================
 
-std::optional<MujocoActuatorTransport::SimParameters>
-MujocoActuatorTransport::declare_parameters()
+std::optional<MujocoActuatorTransport::SimParameters> MujocoActuatorTransport::read_parameters()
 {
-  // A fresh node per configure(): a name cannot be declared twice, and a reconfigure must re-read
-  // the overrides. The old node is destroyed first, so two "mujoco_sim" nodes never coexist.
+  // One node per configure(). The old one is destroyed first, so two "mujoco_sim" nodes never
+  // coexist.
   sim_node_.reset();
   sim_node_ = std::make_unique<SimNode>("mujoco_sim");
-  const auto & node = sim_node_->node();
-
-  // Read once, so read_only makes `ros2 param set` fail instead of appearing to work.
-  const auto describe = [](const char * text) {
-      rcl_interfaces::msg::ParameterDescriptor descriptor;
-      descriptor.description = text;
-      descriptor.read_only = true;
-      return descriptor;
-    };
-
-  SimParameters params;
-  const PushConfig defaults;
+  mujoco_sim_parameters::Params ros;
   try {
-    params.mjcf_path = node->declare_parameter<std::string>(
-      "mjcf_path", "", describe("Absolute path to the generated MJCF model"));
-    params.hold_until_commanded = node->declare_parameter<bool>(
-      "hold_until_commanded", false,
-      describe(
-        "Hold the robot still and do not advance simulated time until the first command with a "
-        "nonzero stiffness arrives, so it does not fall while controllers start"));
-    params.initial_pose_joints = node->declare_parameter<std::vector<std::string>>(
-      "initial_pose.joints", std::vector<std::string>{},
-      describe(
-        "Joints the robot starts at a given angle, by name; pairs with initial_pose.positions"));
-    params.initial_pose_positions = node->declare_parameter<std::vector<double>>(
-      "initial_pose.positions", std::vector<double>{},
-      describe(
-        "Starting angle of each initial_pose.joints entry, rad. Joints not listed start at 0"));
-    params.push.force_n = node->declare_parameter<double>(
-      "disturbance.push.force_n", defaults.force_n,
-      describe("Push force magnitude, N. 0 disables the push"));
-    params.push.start_time_s = node->declare_parameter<double>(
-      "disturbance.push.start_time_s", defaults.start_time_s,
-      describe("Simulation time at which the push starts, s"));
-    params.push.duration_s = node->declare_parameter<double>(
-      "disturbance.push.duration_s", defaults.duration_s, describe("Push duration, s"));
-    params.push.body = node->declare_parameter<std::string>(
-      "disturbance.push.body", defaults.body, describe("MJCF body the push is applied to"));
-    const auto direction = node->declare_parameter<std::vector<double>>(
-      "disturbance.push.direction",
-      std::vector<double>(defaults.direction.begin(), defaults.direction.end()),
-      describe("World-frame push direction [x, y, z]; normalised"));
-    if (direction.size() != params.push.direction.size()) {
-      fail("disturbance.push.direction must have exactly 3 elements");
-      return std::nullopt;
-    }
-    std::ranges::copy(direction, params.push.direction.begin());
-  } catch (const rclcpp::exceptions::InvalidParameterTypeException & e) {
-    // Typically an integer literal in YAML (50) where a double (50.0) is expected.
-    fail(std::format("parameter type mismatch: {}", e.what()));
-    return std::nullopt;
-  }
-
-  if (params.mjcf_path.empty()) {
-    fail("parameter 'mjcf_path' is not set");
+    ros = mujoco_sim_parameters::ParamListener(sim_node_->node()).get_params();
+  } catch (const std::exception & e) {
+    fail(e.what());
     return std::nullopt;
   }
   sim_node_->spin();  // only once every parameter is declared
+
+  const auto & push = ros.disturbance.push;
+  SimParameters params{
+    .mjcf_path = ros.mjcf_path,
+    .hold_until_commanded = ros.hold_until_commanded,
+    .initial_pose_joints = ros.initial_pose.joints,
+    .initial_pose_positions = ros.initial_pose.positions,
+    .push = {
+      .force_n = push.force_n, .start_time_s = push.start_time_s, .duration_s = push.duration_s,
+      .body = push.body}};
+  std::ranges::copy(push.direction, params.push.direction.begin());
   return params;
 }
 

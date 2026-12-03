@@ -15,16 +15,17 @@ struct mjData_;
 namespace humanoid::transport_mujoco
 {
 
+/// The push the "mujoco_sim" parameters describe; their schema holds the defaults.
 struct PushConfig
 {
   /// Force magnitude. Zero disables the push.
-  double force_n{0.0};
+  double force_n{};
   /// Simulation time at which the pulse starts.
-  double start_time_s{0.0};
-  double duration_s{0.2};
-  std::string body{"torso_link"};
-  /// World-frame direction. Normalised by configure(); default is lateral (+y).
-  std::array<double, 3> direction{0.0, 1.0, 0.0};
+  double start_time_s{};
+  double duration_s{};
+  std::string body;
+  /// World-frame direction. Normalised by configure().
+  std::array<double, 3> direction{};
 };
 
 class MujocoDisturbance

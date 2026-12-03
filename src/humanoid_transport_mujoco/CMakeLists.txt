@@ -18,6 +18,9 @@ foreach(Dependency IN ITEMS ${THIS_PACKAGE_INCLUDE_DEPENDS})
   find_package(${Dependency} REQUIRED)
 endforeach()
 find_package(mujoco REQUIRED)  # humanoid_cmake's Findmujoco.cmake
+find_package(generate_parameter_library REQUIRED)
+
+generate_parameter_library(mujoco_sim_parameters src/mujoco_sim_parameters.yaml)
 
 add_library(${PROJECT_NAME} SHARED
   src/mujoco_actuator_transport.cpp
@@ -40,11 +43,13 @@ target_link_libraries(${PROJECT_NAME} PUBLIC
   geometry_msgs::geometry_msgs
   tf2_ros::tf2_ros
   mujoco::mujoco)
+target_link_libraries(${PROJECT_NAME} PRIVATE mujoco_sim_parameters)
 
 # Export plugin for the humanoid_transport base class package.
 pluginlib_export_plugin_description_file(humanoid_transport mujoco_transport_plugin.xml)
 
 install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
+install(FILES src/mujoco_sim_parameters.yaml DESTINATION share/${PROJECT_NAME})
 install(TARGETS ${PROJECT_NAME}
   EXPORT export_${PROJECT_NAME}
   ARCHIVE DESTINATION lib

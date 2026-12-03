@@ -18,10 +18,18 @@ using humanoid::test_support::ModelPtr;
 using humanoid::transport_mujoco::MujocoDisturbance;
 using humanoid::transport_mujoco::PushConfig;
 
-// One free body, named as PushConfig's default body, so the push logic is tested without a robot.
+// One free body, so the push logic is tested without a robot.
 constexpr std::string_view kModel =
-  "<mujoco><worldbody><body name='torso_link'><freejoint/>"
+  "<mujoco><worldbody><body name='box'><freejoint/>"
   "<geom type='box' size='0.1 0.1 0.1'/></body></worldbody></mujoco>";
+
+/// A lateral (+y) push on the box.
+PushConfig lateral_push(double force_n)
+{
+  return {
+    .force_n = force_n, .start_time_s = 0.0, .duration_s = 0.2, .body = "box",
+    .direction = {0.0, 1.0, 0.0}};
+}
 
 class DisturbanceTest : public ::testing::Test
 {
@@ -31,7 +39,7 @@ protected:
     model_ = load_model_xml(kModel);
     ASSERT_NE(model_, nullptr);
     data_ = make_data(*model_);
-    body_ = mj_name2id(model_.get(), mjtObj::mjOBJ_BODY, PushConfig{}.body.c_str());
+    body_ = mj_name2id(model_.get(), mjtObj::mjOBJ_BODY, "box");
     ASSERT_GE(body_, 0);
   }
 
@@ -45,7 +53,8 @@ protected:
 TEST_F(DisturbanceTest, AppliesForceOnlyInsideWindow)
 {
   MujocoDisturbance disturbance;
-  const PushConfig config{.force_n = 30.0, .start_time_s = 1.0, .duration_s = 0.2};
+  auto config = lateral_push(30.0);
+  config.start_time_s = 1.0;
   ASSERT_FALSE(disturbance.configure(*model_, config).has_value());
 
   data_->time = 0.5;
@@ -68,7 +77,8 @@ TEST_F(DisturbanceTest, AppliesForceOnlyInsideWindow)
 TEST_F(DisturbanceTest, NormalisesDirection)
 {
   MujocoDisturbance disturbance;
-  const PushConfig config{.force_n = 10.0, .direction = {0.0, 3.0, 4.0}};
+  auto config = lateral_push(10.0);
+  config.direction = {0.0, 3.0, 4.0};
   ASSERT_FALSE(disturbance.configure(*model_, config).has_value());
   disturbance.apply(*data_);
   EXPECT_NEAR(data_->xfrc_applied[6 * body_ + 1], 6.0, 1e-12);
@@ -78,7 +88,9 @@ TEST_F(DisturbanceTest, NormalisesDirection)
 TEST_F(DisturbanceTest, ZeroForceIsDisabledAndTouchesNothing)
 {
   MujocoDisturbance disturbance;
-  ASSERT_FALSE(disturbance.configure(*model_, PushConfig{.body = "no_such_body"}).has_value());
+  auto config = lateral_push(0.0);
+  config.body = "no_such_body";
+  ASSERT_FALSE(disturbance.configure(*model_, config).has_value());
   data_->xfrc_applied[6 * body_ + 1] = 7.0;
   disturbance.apply(*data_);
   EXPECT_DOUBLE_EQ(force_y(), 7.0);
@@ -87,14 +99,16 @@ TEST_F(DisturbanceTest, ZeroForceIsDisabledAndTouchesNothing)
 TEST_F(DisturbanceTest, RejectsInvalidConfig)
 {
   MujocoDisturbance disturbance;
-  EXPECT_TRUE(
-    disturbance.configure(*model_, PushConfig{.force_n = 1.0, .body = "no_such_body"}).has_value());
-  EXPECT_TRUE(
-    disturbance.configure(*model_, PushConfig{.force_n = 1.0, .direction = {0.0, 0.0, 0.0}})
-    .has_value());
-  EXPECT_TRUE(
-    disturbance.configure(*model_, PushConfig{.force_n = 1.0, .duration_s = 0.0}).has_value());
-  EXPECT_TRUE(disturbance.configure(*model_, PushConfig{.force_n = -5.0}).has_value());
+  auto no_body = lateral_push(1.0);
+  no_body.body = "no_such_body";
+  auto no_direction = lateral_push(1.0);
+  no_direction.direction = {0.0, 0.0, 0.0};
+  auto no_duration = lateral_push(1.0);
+  no_duration.duration_s = 0.0;
+  EXPECT_TRUE(disturbance.configure(*model_, no_body).has_value());
+  EXPECT_TRUE(disturbance.configure(*model_, no_direction).has_value());
+  EXPECT_TRUE(disturbance.configure(*model_, no_duration).has_value());
+  EXPECT_TRUE(disturbance.configure(*model_, lateral_push(-5.0)).has_value());
 }
 
 }  // namespace

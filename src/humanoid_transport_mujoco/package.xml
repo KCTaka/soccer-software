@@ -17,6 +17,7 @@
   <buildtool_depend>humanoid_cmake</buildtool_depend>
   <buildtool_export_depend>humanoid_cmake</buildtool_export_depend>
 
+  <depend>generate_parameter_library</depend>
   <depend>humanoid_transport</depend>
   <depend>pluginlib</depend>
   <depend>rclcpp</depend>

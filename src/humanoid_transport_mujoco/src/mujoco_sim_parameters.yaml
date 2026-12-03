@@ -1,0 +1,58 @@
+# ROS parameters of the SIL-only "mujoco_sim" node, for generate_parameter_library. Read once at
+# configure, so all are read-only. resolve_initial_pose() and MujocoDisturbance::configure() check
+# the values against the model.
+humanoid::transport_mujoco::mujoco_sim_parameters:
+  mjcf_path:
+    type: string
+    read_only: true
+    description: "Absolute path to the generated MJCF model"
+    validation:
+      not_empty<>: []
+  hold_until_commanded:
+    type: bool
+    default_value: false
+    read_only: true
+    description: "Hold the robot still and do not advance simulated time until the first command
+      with a nonzero stiffness arrives, so it does not fall while controllers start"
+  initial_pose:
+    joints:
+      type: string_array
+      default_value: []
+      read_only: true
+      description: "Joints the robot starts at a given angle, by name; pairs with
+        initial_pose.positions"
+    positions:
+      type: double_array
+      default_value: []
+      read_only: true
+      description: "Starting angle of each initial_pose.joints entry, rad. Joints not listed start
+        at 0"
+  disturbance:
+    push:
+      force_n:
+        type: double
+        default_value: 0.0
+        read_only: true
+        description: "Push force magnitude, N. 0 disables the push"
+      start_time_s:
+        type: double
+        default_value: 0.0
+        read_only: true
+        description: "Simulation time at which the push starts, s"
+      duration_s:
+        type: double
+        default_value: 0.2
+        read_only: true
+        description: "Push duration, s"
+      body:
+        type: string
+        default_value: ""
+        read_only: true
+        description: "MJCF body the push is applied to; required when force_n > 0"
+      direction:
+        type: double_array
+        default_value: [0.0, 1.0, 0.0]
+        read_only: true
+        description: "World-frame push direction [x, y, z]; normalised"
+        validation:
+          fixed_size<>: [3]
