@@ -133,7 +133,6 @@ controller_interface::CallbackReturn MitImpedanceController::on_activate(
 
   // Reset the reference buffer so the first update uses the fallback.
   reference_buffer_.reset();
-  cycle_count_ = 0U;
 
   return controller_interface::CallbackReturn::SUCCESS;
 }
@@ -239,18 +238,7 @@ controller_interface::return_type MitImpedanceController::update(
     }
   }
 
-  ++cycle_count_;
   return controller_interface::return_type::OK;
-}
-
-// ---------------------------------------------------------------------------
-// Non-real-time reference injection
-// ---------------------------------------------------------------------------
-
-void MitImpedanceController::publish_reference(
-  const ReferenceFrame & frame) noexcept
-{
-  reference_buffer_.publish(frame);
 }
 
 // ---------------------------------------------------------------------------

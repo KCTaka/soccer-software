@@ -72,14 +72,6 @@ public:
   controller_interface::return_type update(
     const rclcpp::Time & time, const rclcpp::Duration & period) override;
 
-  // --- Non-real-time reference injection ---
-  /// Called by a non-RT thread (trajectory player, Zenoh subscriber).
-  /// Thread-safe. The next update() will see the new reference.
-  void publish_reference(const ReferenceFrame & frame) noexcept;
-
-  /// Access for external non-RT components (launch, trajectory loader).
-  ReferenceBuffer & reference_buffer() noexcept {return reference_buffer_;}
-
 private:
   /// Builds the full interface name: "joint_name/suffix".
   static std::string interface_name(
@@ -111,9 +103,6 @@ private:
   // zero stiffness, zero damping. Prevents a step on activation.
   ReferenceFrame fallback_reference_{};
   bool have_fallback_{false};
-
-  // Cycle counter for diagnostics
-  transport::CycleSequence cycle_count_{0U};
 };
 
 }  // namespace humanoid::control
