@@ -30,5 +30,3 @@ humanoid_mit_controller:
       - bench_j3
       - bench_j4
       - bench_j5
-    default_stiffness: 0.0
-    default_damping: 0.0
