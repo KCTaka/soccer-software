@@ -14,6 +14,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <type_traits>
 
@@ -48,7 +49,9 @@ public:
   /// on which side of a given buffer is designated the producer.
   void publish(const FrameT & frame) noexcept
   {
-    slots_[back_] = frame;
+    // Not `slots_[back_] = frame`: optional's assignment reads the slot's flag
+    // first, an extra cache-line transfer when the consumer last held the slot.
+    std::construct_at(&slots_[back_], frame);
     // Release: the slot write is visible to the consumer that takes this
     // index. Acquire: the consumer has finished reading the slot we get back.
     const std::uint32_t previous =
