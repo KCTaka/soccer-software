@@ -61,6 +61,10 @@ if(BUILD_TESTING)
   ament_add_gmock(${PROJECT_NAME}_gains_test test/gains_test.cpp)
   target_link_libraries(${PROJECT_NAME}_gains_test
     ${PROJECT_NAME} humanoid_test_support::humanoid_test_support)
+  # Its own main initialises rclcpp once for every test.
+  ament_add_gmock(${PROJECT_NAME}_controller_test test/mit_controller_test.cpp
+    SKIP_LINKING_MAIN_LIBRARIES)
+  target_link_libraries(${PROJECT_NAME}_controller_test ${PROJECT_NAME})
 endif()
 
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
