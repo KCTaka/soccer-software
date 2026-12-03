@@ -1,0 +1,25 @@
+# MitImpedanceController's ROS parameters, for generate_parameter_library. resolve_gains() checks
+# the gains, because only it knows the joint count.
+humanoid::control::mit_controller_parameters:
+  joints:
+    type: string_array
+    description: "Joints this controller commands, in the order of kp, kd and every reference"
+    validation:
+      not_empty<>: []
+      unique<>: []
+  kp:
+    type: double_array
+    default_value: []
+    description: "Stiffness of each joint in joints order, N*m/rad. Empty gives every joint default_kp"
+  kd:
+    type: double_array
+    default_value: []
+    description: "Damping of each joint in joints order, N*m*s/rad. Empty gives every joint default_kd"
+  default_kp:
+    type: double
+    default_value: 0.0
+    description: "Stiffness of every joint when kp is empty, N*m/rad"
+  default_kd:
+    type: double
+    default_value: 0.0
+    description: "Damping of every joint when kd is empty, N*m*s/rad"

@@ -36,11 +36,16 @@
 namespace humanoid::control
 {
 
+namespace mit_controller_parameters
+{
+class ParamListener;  // generated from src/mit_controller_parameters.yaml
+}  // namespace mit_controller_parameters
+
 class MitImpedanceController : public controller_interface::ControllerInterface
 {
 public:
-  MitImpedanceController() = default;
-  ~MitImpedanceController() override = default;
+  MitImpedanceController();
+  ~MitImpedanceController() override;
 
   // --- Lifecycle ---
   controller_interface::CallbackReturn on_init() override;
@@ -81,6 +86,7 @@ private:
     const std::string & joint, std::string_view suffix);
 
   // --- Parameters ---
+  std::unique_ptr<mit_controller_parameters::ParamListener> parameters_;
   std::vector<std::string> joint_names_;
   // One gain per joint, in joint_names_ order, resolved at configure from `kp`/`kd` (or their
   // defaults). Read by the reference subscription's callback.

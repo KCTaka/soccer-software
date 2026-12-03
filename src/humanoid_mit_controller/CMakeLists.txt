@@ -18,6 +18,9 @@ humanoid_set_compiler_options()
 foreach(Dependency IN ITEMS ${THIS_PACKAGE_INCLUDE_DEPENDS})
   find_package(${Dependency} REQUIRED)
 endforeach()
+find_package(generate_parameter_library REQUIRED)
+
+generate_parameter_library(mit_controller_parameters src/mit_controller_parameters.yaml)
 
 add_library(${PROJECT_NAME} SHARED
   src/mit_controller.cpp
@@ -36,11 +39,13 @@ target_link_libraries(${PROJECT_NAME} PUBLIC
   rclcpp_lifecycle::rclcpp_lifecycle
   realtime_tools::realtime_tools
   sensor_msgs::sensor_msgs)
+target_link_libraries(${PROJECT_NAME} PRIVATE mit_controller_parameters)
 
 pluginlib_export_plugin_description_file(
   controller_interface humanoid_mit_controller_plugin.xml)
 
 install(DIRECTORY include/ DESTINATION include/${PROJECT_NAME})
+install(FILES src/mit_controller_parameters.yaml DESTINATION share/${PROJECT_NAME})
 install(TARGETS ${PROJECT_NAME}
   EXPORT export_${PROJECT_NAME}
   ARCHIVE DESTINATION lib

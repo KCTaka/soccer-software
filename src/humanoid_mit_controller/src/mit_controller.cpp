@@ -8,10 +8,14 @@
 #include <variant>
 
 #include "humanoid_mit_controller/gains.hpp"
+#include "humanoid_mit_controller/mit_controller_parameters.hpp"
 #include "pluginlib/class_list_macros.hpp"
 
 namespace humanoid::control
 {
+
+MitImpedanceController::MitImpedanceController() = default;
+MitImpedanceController::~MitImpedanceController() = default;
 
 // ---------------------------------------------------------------------------
 // Lifecycle
@@ -20,7 +24,7 @@ namespace humanoid::control
 controller_interface::CallbackReturn MitImpedanceController::on_init()
 {
   try {
-    auto_declare<std::vector<std::string>>("joints", std::vector<std::string>{});
+    parameters_ = std::make_unique<mit_controller_parameters::ParamListener>(get_node());
   } catch (const std::exception & e) {
     RCLCPP_ERROR(get_node()->get_logger(), "on_init: %s", e.what());
     return controller_interface::CallbackReturn::ERROR;
@@ -31,32 +35,19 @@ controller_interface::CallbackReturn MitImpedanceController::on_init()
 controller_interface::CallbackReturn MitImpedanceController::on_configure(
   const rclcpp_lifecycle::State & /*previous_state*/)
 {
-  joint_names_ = get_node()->get_parameter("joints").as_string_array();
-  if (joint_names_.empty()) {
-    RCLCPP_ERROR(get_node()->get_logger(), "on_configure: 'joints' parameter is empty");
-    return controller_interface::CallbackReturn::ERROR;
-  }
-  if (joint_names_.size() > transport::kMaxJoints) {
+  const auto parameters = parameters_->get_params();
+  if (parameters.joints.size() > transport::kMaxJoints) {
     RCLCPP_ERROR(
       get_node()->get_logger(),
       "on_configure: %zu joints exceeds kMaxJoints=%zu",
-      joint_names_.size(), transport::kMaxJoints);
+      parameters.joints.size(), transport::kMaxJoints);
     return controller_interface::CallbackReturn::ERROR;
   }
+  joint_names_ = parameters.joints;
   num_joints_ = joint_names_.size();
 
-  // `kp` and `kd` give one gain per joint in `joints` order; when empty, every joint takes
-  // default_kp / default_kd.
-  auto_declare<double>("default_kp", 0.0);
-  auto_declare<double>("default_kd", 0.0);
-  auto_declare<std::vector<double>>("kp", std::vector<double>{});
-  auto_declare<std::vector<double>>("kd", std::vector<double>{});
-  const auto kp = resolve_gains(
-    "kp", get_node()->get_parameter("kp").as_double_array(),
-    get_node()->get_parameter("default_kp").as_double(), num_joints_);
-  const auto kd = resolve_gains(
-    "kd", get_node()->get_parameter("kd").as_double_array(),
-    get_node()->get_parameter("default_kd").as_double(), num_joints_);
+  const auto kp = resolve_gains("kp", parameters.kp, parameters.default_kp, num_joints_);
+  const auto kd = resolve_gains("kd", parameters.kd, parameters.default_kd, num_joints_);
   for (const auto * result : {&kp, &kd}) {
     if (const auto * error = std::get_if<std::string>(result)) {
       RCLCPP_ERROR(get_node()->get_logger(), "on_configure: %s", error->c_str());
