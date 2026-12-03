@@ -81,7 +81,7 @@ private:
   /// positions[i], velocities[i] and efforts[i], or zero where a span is shorter: a JointState may
   /// leave any of them shorter than its names, or empty.
   ReferenceFrame make_reference(
-    transport::CycleSequence sequence, std::size_t joint_count, std::span<const double> positions,
+    std::size_t joint_count, std::span<const double> positions,
     std::span<const double> velocities, std::span<const double> efforts) const;
 
   // --- Parameters ---
@@ -98,11 +98,10 @@ private:
   std::size_t num_joints_{0U};
 
   // --- Non-real-time reference ingress ---
-  transport::CycleSequence ref_sequence_{0};
   ReferenceBuffer reference_buffer_;
   // Declared after everything its callback captures (gains, joint count,
-  // ref_sequence_, reference_buffer_): members are destroyed in reverse
-  // order, so the subscription is torn down before the state it writes.
+  // reference_buffer_): members are destroyed in reverse order, so the
+  // subscription is torn down before the state it writes.
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr ref_sub_;
 };
 
