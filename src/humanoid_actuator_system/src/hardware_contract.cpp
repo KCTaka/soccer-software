@@ -37,6 +37,10 @@ std::optional<std::string> hardware_contract_violation(
       return std::format("required <hardware> parameter '{}' is not set", name);
     }
   }
+  if (info.is_async) {
+    return std::string{"is_async is set; write() reads each joint's tuple as one, which a "
+      "controller writing it on another thread would tear"};
+  }
   const auto commanded = std::ranges::count_if(
     info.joints, [](const auto & joint) {return !joint.command_interfaces.empty();});
   if (commanded == 0 || static_cast<std::size_t>(commanded) > transport::kMaxJoints) {
@@ -92,6 +96,12 @@ std::optional<std::string> interfaces_violation(
   const std::vector<hardware_interface::InterfaceInfo> & declared, const Fields & required)
 {
   for (const auto & interface : declared) {
+    // The cycle reads and writes every interface as a double.
+    if (interface.data_type != "double") {
+      return std::format(
+        "{} declares {} interface '{}' of type '{}'; only double is supported", owner, kind,
+        interface.name, interface.data_type);
+    }
     const auto matches = [&interface](const auto & field) {return field.name == interface.name;};
     if (std::count_if(required.begin(), required.end(), matches) != 1 ||
       std::count_if(
