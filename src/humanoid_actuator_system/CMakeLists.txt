@@ -81,6 +81,19 @@ if(BUILD_TESTING)
     humanoid_test_robots_dir(${PROJECT_NAME}_${name}_test)
   endforeach()
   target_link_libraries(${PROJECT_NAME}_four_bar_mujoco_test mujoco::mujoco)
+
+  # The component as the resource manager drives it, with the transport SIL loads, built once per
+  # robot generated with an MJCF: the component and the transport read their parameters from
+  # rclcpp's global overrides, which a process sets once.
+  humanoid_generated_robots(simulated_robots WITH mjcf/scene.xml)
+  foreach(robot IN LISTS simulated_robots)
+    set(target ${PROJECT_NAME}_component_${robot}_test)
+    ament_add_gmock(${target} test/component_test.cpp SKIP_LINKING_MAIN_LIBRARIES)
+    target_link_libraries(${target}
+      ${PROJECT_NAME} humanoid_test_support::humanoid_test_support rclcpp::rclcpp)
+    humanoid_test_robots_dir(${target})
+    target_compile_definitions(${target} PRIVATE HUMANOID_TEST_ROBOT="${robot}")
+  endforeach()
 endif()
 
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
