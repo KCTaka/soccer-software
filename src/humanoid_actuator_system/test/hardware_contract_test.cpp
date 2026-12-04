@@ -22,7 +22,7 @@ using ::testing::Optional;
 
 hardware_interface::HardwareInfo valid_info()
 {
-  hardware_interface::HardwareInfo info;
+  hardware_interface::HardwareInfo info{};
   info.hardware_parameters[std::string{kSafetyManifestPathParam}] =
     "robots/unitree_g1/config/safety_manifest.yaml";
   info.hardware_parameters[std::string{kSafetyManifestPackageParam}] = "humanoid_description";
@@ -99,6 +99,20 @@ TEST(HardwareContract, RequiresEveryMitCommandInterface)
   auto info = valid_info();
   info.joints.front().command_interfaces.pop_back();
   EXPECT_NE(hardware_contract_violation(info), std::nullopt);
+}
+
+TEST(HardwareContract, RejectsAnAsynchronousComponent)
+{
+  auto info = valid_info();
+  info.is_async = true;
+  EXPECT_THAT(hardware_contract_violation(info), Optional(HasSubstr("is_async")));
+}
+
+TEST(HardwareContract, RequiresEveryInterfaceToHoldADouble)
+{
+  auto info = valid_info();
+  info.joints.front().state_interfaces.front().data_type = "bool";
+  EXPECT_THAT(hardware_contract_violation(info), Optional(HasSubstr("'bool'")));
 }
 
 TEST(HardwareContract, RejectsUnknownOrRepeatedInterfaces)

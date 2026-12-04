@@ -30,6 +30,7 @@ inline constexpr std::array<std::string_view, 2> kHardwareParams{
 
 /// Why `info` breaks the contract, or nullopt if it holds:
 ///   - it sets exactly kHardwareParams, none of them empty;
+///   - it is not asynchronous: read() and write() run on the controllers' thread;
 ///   - it declares between 1 and kMaxJoints joints with command interfaces;
 ///   - every joint name fits a transport::JointEntry with its terminator. Transports find joints
 ///     by that name, so a truncated one would address the wrong joint, or none;
@@ -38,7 +39,8 @@ inline constexpr std::array<std::string_view, 2> kHardwareParams{
 ///     these declarations, so a missing one would make every claim look partial. A joint with
 ///     none is state-only, a linkage's input or coupler, which drive_layout() checks;
 ///   - it declares at most one sensor, an IMU, with exactly the kImuStateFields state interfaces
-///     and no command interfaces.
+///     and no command interfaces;
+///   - every interface it declares holds a double.
 [[nodiscard]] std::optional<std::string> hardware_contract_violation(
   const hardware_interface::HardwareInfo & info);
 
