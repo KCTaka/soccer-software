@@ -29,10 +29,9 @@ def sil_robots():
                   if os.path.isfile(os.path.join(CONFIG, robot, 'sil_stand.yaml')))
 
 
-def controller(robot):
-    """The humanoid_mit_controller parameters of `robot`'s controllers.yaml."""
-    return load_yaml(CONFIG, robot, 'controllers.yaml')['humanoid_mit_controller'][
-        'ros__parameters']
+def controller(robot, name='controllers.yaml'):
+    """The humanoid_mit_controller parameters `robot`'s config file `name` sets."""
+    return load_yaml(CONFIG, robot, name)['humanoid_mit_controller']['ros__parameters']
 
 
 def description_dir(robot):

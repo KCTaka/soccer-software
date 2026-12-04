@@ -2,7 +2,8 @@
 // MitImpedanceController: the sole owner of the five-field MIT tuple (ADR-001-02).
 //
 // Claims all five command interfaces for every controlled joint. Stiffness and damping are
-// per-joint parameters (`kp`, `kd`): a learned policy is trained against specific gains.
+// per-joint parameters (`gains.<joint>.kp`, `.kd`), since a learned policy is trained against
+// specific gains.
 // HumanoidActuatorSystem::prepare_command_mode_switch rejects a switch that
 // starts or stops part of any joint's tuple, and its write() sends this
 // controller's command only while every joint's tuple is owned.
@@ -93,8 +94,8 @@ private:
   // --- Parameters ---
   std::unique_ptr<mit_controller_parameters::ParamListener> parameters_;
   std::vector<std::string> joint_names_;
-  // One gain per joint, in joint_names_ order, resolved at configure from `kp`/`kd` (or their
-  // defaults). Every reference carries them, the activation hold included.
+  // Each joint's gains, in joint_names_ order, read at configure. Every reference carries them, the
+  // activation hold included.
   std::vector<double> kp_;
   std::vector<double> kd_;
 

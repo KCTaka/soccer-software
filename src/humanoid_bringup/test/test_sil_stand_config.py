@@ -1,14 +1,10 @@
-"""Each SIL robot's hand-written stand configs against each other and its generated URDF: the
-controller's joints and gains, and the keyframes."""
+"""Each SIL robot's stand keyframes against its controller config and generated URDF.
+test_robot_configs checks the controller config itself."""
 import pytest
 
-from bringup_files import CONFIG, commanded_joints, load_yaml, sil_robots, urdf
+from bringup_files import CONFIG, controller, load_yaml, sil_robots, urdf
 
 ROBOTS = sil_robots()
-
-
-def _controller(robot):
-    return load_yaml(CONFIG, robot, 'sil_stand.yaml')['humanoid_mit_controller']['ros__parameters']
 
 
 def _keyframes(robot):
@@ -20,26 +16,13 @@ def test_the_default_robot_is_among_the_sil_robots():
 
 
 @pytest.mark.parametrize('robot', ROBOTS)
-def test_stand_gains_give_one_value_per_joint(robot):
-    # The controller refuses to configure otherwise, which only shows when SIL is launched.
-    controller = _controller(robot)
-    assert len(controller['kp']) == len(controller['kd']) == len(controller['joints'])
-
-
-@pytest.mark.parametrize('robot', ROBOTS)
 def test_keyframes_name_the_controllers_joints(robot):
     # The controller drops a reference that lacks one of its joints or a position for it.
     keyframes = _keyframes(robot)
-    assert sorted(keyframes['joint_names']) == sorted(_controller(robot)['joints'])
+    joints = controller(robot, 'sil_stand.yaml')['joints']
+    assert sorted(keyframes['joint_names']) == sorted(joints)
     for i, frame in enumerate(keyframes['keyframes']):
         assert len(frame['positions']) == len(keyframes['joint_names']), f'keyframe {i}'
-
-
-@pytest.mark.parametrize('robot', ROBOTS)
-def test_controller_joints_are_joints_the_description_commands(robot):
-    commanded = commanded_joints(urdf(robot))
-    for joint in _controller(robot)['joints']:
-        assert joint in commanded, f'{joint} is not commanded by the {robot} URDF'
 
 
 @pytest.mark.parametrize('robot', ROBOTS)

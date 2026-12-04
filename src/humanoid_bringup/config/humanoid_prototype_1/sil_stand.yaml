@@ -20,20 +20,29 @@ humanoid_mit_controller:
       - right_shoulder_pitch_joint
       - right_shoulder_roll_joint
       - right_elbow_joint
-    # The stand's gains, one per joint in `joints` order [N*m/rad], [N*m*s/rad]. Held by PD alone,
-    # the robot is an inverted pendulum about its ankles: m*g*h is about 13.9 kg * 9.81 * 0.35 m =
-    # 48 N*m/rad, so the two ankles' 120 N*m/rad hold it with a factor of 2.5 (at 40 each it
-    # settles 4 deg off upright). Ankle gains are the ankle's: HumanoidActuatorSystem scales them
-    # by the four-bar's ratio squared (1.27-1.49) for the RS00. In a MuJoCo-only test (no ROS)
-    # these hold the crouch and the home pose within 0.4 deg of upright for 15 s.
-    kp: [100.0, 100.0, 50.0, 100.0, 60.0,
-         100.0, 100.0, 50.0, 100.0, 60.0,
-         20.0, 20.0, 10.0,
-         20.0, 20.0, 10.0]
-    kd: [2.5, 2.5, 1.2, 2.5, 1.5,
-         2.5, 2.5, 1.2, 2.5, 1.5,
-         0.5, 0.5, 0.3,
-         0.5, 0.5, 0.3]
+    # The stand's gains, kp [N*m/rad] and kd [N*m*s/rad]. Held by PD alone, the robot is an
+    # inverted pendulum about its ankles: m*g*h is about 13.9 kg * 9.81 * 0.35 m = 48 N*m/rad, so
+    # the two ankles' 120 N*m/rad hold it with a factor of 2.5 (at 40 each it settles 4 deg off
+    # upright). Ankle gains are the ankle's: HumanoidActuatorSystem scales them by the four-bar's
+    # ratio squared (1.27-1.49) for the RS00. In a MuJoCo-only test (no ROS) these hold the crouch
+    # and the home pose within 0.4 deg of upright for 15 s.
+    gains:
+      left_hip_pitch_joint: {kp: 100.0, kd: 2.5}
+      left_hip_roll_joint: {kp: 100.0, kd: 2.5}
+      left_hip_yaw_joint: {kp: 50.0, kd: 1.2}
+      left_knee_joint: {kp: 100.0, kd: 2.5}
+      left_ankle_pitch_joint: {kp: 60.0, kd: 1.5}
+      right_hip_pitch_joint: {kp: 100.0, kd: 2.5}
+      right_hip_roll_joint: {kp: 100.0, kd: 2.5}
+      right_hip_yaw_joint: {kp: 50.0, kd: 1.2}
+      right_knee_joint: {kp: 100.0, kd: 2.5}
+      right_ankle_pitch_joint: {kp: 60.0, kd: 1.5}
+      left_shoulder_pitch_joint: {kp: 20.0, kd: 0.5}
+      left_shoulder_roll_joint: {kp: 20.0, kd: 0.5}
+      left_elbow_joint: {kp: 10.0, kd: 0.3}
+      right_shoulder_pitch_joint: {kp: 20.0, kd: 0.5}
+      right_shoulder_roll_joint: {kp: 20.0, kd: 0.5}
+      right_elbow_joint: {kp: 10.0, kd: 0.3}
 
 mujoco_sim:
   ros__parameters:

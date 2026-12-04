@@ -82,9 +82,12 @@ The real-time path is `read()`, controller `update()`, `write()`, `SafetyKernel`
   `test_parameter_files.py` checks every key a bringup parameter file sets against the schemas
   (two bench configs carried such dead keys).
 - Validate in the schema only what a value shows alone (not empty, positive, ±1). A rule that
-  needs other values or the model (one gain per joint, the wire's chain count) stays in a pure,
-  tested function (`resolve_gains()`, `make_layout()`) and is not repeated in the schema. Note
-  that `bounds<>` and the element validators accept NaN.
+  needs other values or the model (the wire's chain count) stays in a pure, tested function
+  (`make_layout()`) and is not repeated in the schema. Note that `bounds<>` and the element
+  validators accept NaN.
+- Key per-joint values by joint name (`gains.__map_joints.kp`, set as `gains.<joint>.kp`), never
+  by position in a list that another parameter orders: a reordered list still has the right
+  length.
 - Read all parameters **once, into a plain struct**, in one place
   (`MujocoActuatorTransport::read_parameters()`), and pass values to the ROS-free steps that
   follow (`SimParameters`). The schema holds the defaults; the struct does not repeat them.

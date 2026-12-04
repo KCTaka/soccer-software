@@ -1,7 +1,7 @@
 import math
 import os
 
-from bringup_files import commanded_joints, CONFIG, load_yaml, PACKAGE, urdf
+from bringup_files import commanded_joints, controller, load_yaml, PACKAGE, urdf
 import numpy as np
 import walk_policy_core as core
 
@@ -11,6 +11,10 @@ POLICY_DIR = os.path.join(PACKAGE, 'policies', f'{POLICY_ROBOT}_walk')
 
 def _policy_yaml():
     return load_yaml(POLICY_DIR, 'policy.yaml')
+
+
+def _stand_controller():
+    return controller(POLICY_ROBOT, 'sil_stand.yaml')
 
 
 def _rotation(q_xyzw):
@@ -99,23 +103,29 @@ def test_policy_gives_a_finite_action_that_depends_on_its_memory():
 
 
 def test_policy_file_is_consistent():
-    # The policy drives the leading joints of the robot it is named for, which the controller
-    # commands in the description's order.
+    # The policy drives some of the joints of the robot it is named for. The node finds each by
+    # name, so neither list's order matters.
     cfg = _policy_yaml()['walk_policy']['ros__parameters']
-    gains = _policy_yaml()['humanoid_mit_controller']['ros__parameters']
     controlled = cfg['controlled_joints']
     policy_joints = cfg['policy_joints']
-    assert policy_joints == controlled[:len(policy_joints)]
+    assert set(policy_joints) <= set(controlled)
     assert len(cfg['default_angles']) == len(policy_joints)
-    assert controlled == commanded_joints(urdf(POLICY_ROBOT))
-    assert len(gains['kp']) == len(gains['kd']) == len(controlled)
+    assert sorted(controlled) == sorted(commanded_joints(urdf(POLICY_ROBOT)))
 
 
-def test_controlled_joints_are_the_controllers_joints_in_order():
-    controller = load_yaml(CONFIG, 'unitree_g1', 'sil_stand.yaml')['humanoid_mit_controller'][
-        'ros__parameters']
-    assert _policy_yaml()['walk_policy']['ros__parameters']['controlled_joints'] == \
-        controller['joints']
+def test_controlled_joints_are_the_controllers_joints():
+    # The controller drops a reference that lacks one of its joints.
+    assert sorted(_policy_yaml()['walk_policy']['ros__parameters']['controlled_joints']) == \
+        sorted(_stand_controller()['joints'])
+
+
+def test_policy_gains_name_every_joint_the_controller_commands():
+    # sil_walk passes this file after sil_stand.yaml, and ROS layers parameter files per
+    # parameter, so a joint or gain left out here keeps the stand's value, silently.
+    gains = _policy_yaml()['humanoid_mit_controller']['ros__parameters']['gains']
+    assert sorted(gains) == sorted(_stand_controller()['joints'])
+    for joint, pair in gains.items():
+        assert set(pair) == {'kp', 'kd'}, joint
 
 
 def test_sil_starts_in_the_policys_default_stance():

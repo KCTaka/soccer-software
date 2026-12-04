@@ -1,6 +1,6 @@
 // Copyright 2026 UTRA-RoboSoccer
 // gmock matchers for the workspace's "a value, or why not" results: std::variant<T, std::string>,
-// as make_layout(), drive_layout(), parse_safety_manifest() and resolve_gains() return. For the
+// as make_layout(), drive_layout() and parse_safety_manifest() return. For the
 // std::optional<std::string> "why not, if anything" results, use gmock's own
 // Optional(HasSubstr(...)) and Eq(std::nullopt).
 //

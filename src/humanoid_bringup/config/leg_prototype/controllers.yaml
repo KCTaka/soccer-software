@@ -20,5 +20,5 @@ humanoid_mit_controller:
     # RS02 armature estimate) kd gives a damping ratio near 1.1. Through the linkage the motor sees
     # ratio^2 times these, at most 1.49x: well inside the RS02's 500 / 5 caps. Until the first
     # reference the controller holds the measured position with them, so the foot is never limp.
-    default_kp: 10.0
-    default_kd: 0.3
+    gains:
+      left_ankle_pitch_joint: {kp: 10.0, kd: 0.3}

@@ -18,6 +18,8 @@ def schema(package, name, prefix=''):
     """The parameters `package`'s installed schema `name`.yaml declares, dotted, under `prefix`."""
     def leaves(tree, path):
         for key, value in tree.items():
+            # A mapped parameter, `__map_joints`, is declared once per name in `joints`.
+            key = '*' if key.startswith('__map_') else key
             if 'type' in value:
                 yield path + key
             else:

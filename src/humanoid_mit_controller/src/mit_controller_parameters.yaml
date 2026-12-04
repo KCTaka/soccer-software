@@ -1,25 +1,22 @@
-# MitImpedanceController's ROS parameters, for generate_parameter_library. resolve_gains() checks
-# the gains, because only it knows the joint count.
+# MitImpedanceController's ROS parameters, for generate_parameter_library. Every one is read once
+# at configure. The gains have no default: a policy is trained against specific gains, so a joint
+# without them is a configuration error, never a silent fill. on_configure() checks that each is
+# finite and non-negative, because the schema's validators accept NaN.
 humanoid::control::mit_controller_parameters:
   joints:
     type: string_array
-    description: "Joints this controller commands, in the order of kp, kd and every reference"
+    read_only: true
+    description: "Joints this controller commands. A reference names them, in any order"
     validation:
       not_empty<>: []
       unique<>: []
-  kp:
-    type: double_array
-    default_value: []
-    description: "Stiffness of each joint in joints order, N*m/rad. Empty gives every joint default_kp"
-  kd:
-    type: double_array
-    default_value: []
-    description: "Damping of each joint in joints order, N*m*s/rad. Empty gives every joint default_kd"
-  default_kp:
-    type: double
-    default_value: 0.0
-    description: "Stiffness of every joint when kp is empty, N*m/rad"
-  default_kd:
-    type: double
-    default_value: 0.0
-    description: "Damping of every joint when kd is empty, N*m*s/rad"
+  gains:
+    __map_joints:
+      kp:
+        type: double
+        read_only: true
+        description: "The joint's stiffness, N*m/rad"
+      kd:
+        type: double
+        read_only: true
+        description: "The joint's damping, N*m*s/rad"
