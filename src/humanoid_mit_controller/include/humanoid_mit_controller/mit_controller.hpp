@@ -99,11 +99,6 @@ private:
   std::vector<double> kp_;
   std::vector<double> kd_;
 
-  // Interface handles, ordered: [joint0/pos, joint0/vel, ..., jointN/damping]
-  // The framework assigns them in the order returned by
-  // command_interface_configuration(). We store indices for fast access.
-  std::size_t num_joints_{0U};
-
   // --- Non-real-time reference ingress ---
   // Held by the reference callback and by every transition that sets ref_sub_ or what the callback
   // reads: resetting a subscription does not wait for its callback, which the executor may already
