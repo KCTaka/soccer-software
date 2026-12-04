@@ -1,20 +1,22 @@
 // Copyright 2026 Humanoid Robotics Team
 // The only production hardware_interface::SystemInterface in this robot (ADR-001).
 //
-// Verified against ros2_control 4.47.0 (Jazzy). In that release SystemInterface is a four-line
+// Verified against ros2_control 4.50.0 (Jazzy). In that release SystemInterface is a four-line
 // class whose entire body is `return_type write(...) override = 0;`; everything else is inherited
 // from HardwareComponentInterface. Consequently:
 //
-//   * export_state_interfaces()   and export_command_interfaces()   are DEPRECATED. The framework
-//     owns interface memory now. Override on_export_state_interfaces() and
-//     on_export_command_interfaces() instead, which return ConstSharedPtr / SharedPtr vectors.
+//   * The framework exports the interfaces the description declares and owns their values. The
+//     base on_init() parses them, so on_init() calls it; on_configure() looks each handle up by
+//     name once, and the cycle reads and writes them by index. Handle's raw-pointer constructor is
+//     deprecated, and GCC does not warn about it through StateInterface or CommandInterface.
 //   * on_init(const HardwareInfo &) is DEPRECATED. Override
 //     on_init(const HardwareComponentInterfaceParams &).
 //   * prepare_command_mode_switch is documented upstream as "a non-realtime evaluation" and
 //     perform_command_mode_switch as "part of the realtime update loop". Neither holds in
 //     general: the controller manager calls both from its real-time thread when a read, update,
 //     or write fails (perform_hardware_command_mode_change), and calls perform from the service
-//     thread when a switch is not requested as soon as possible (the spawner's default). Both
+//     thread when a switch is not requested as soon as possible (`ros2 control
+//     switch_controllers` without --activate-asap; the spawner's plain form requests it). Both
 //     hooks are therefore allocation-free, and neither assumes which thread it is on.
 #ifndef HUMANOID_ACTUATOR_SYSTEM__HUMANOID_ACTUATOR_SYSTEM_HPP_
 #define HUMANOID_ACTUATOR_SYSTEM__HUMANOID_ACTUATOR_SYSTEM_HPP_
@@ -83,14 +85,6 @@ public:
   hardware_interface::CallbackReturn on_shutdown(
     const rclcpp_lifecycle::State & previous_state) override;
 
-  // --- Interface export. 4.47.0 API: the framework owns the memory. ---
-
-  std::vector<hardware_interface::StateInterface::ConstSharedPtr> on_export_state_interfaces()
-  override;
-
-  std::vector<hardware_interface::CommandInterface::SharedPtr> on_export_command_interfaces()
-  override;
-
   // --- Mode switching. ---
 
   /// Vetoes a switch that starts or stops part of any joint's five-field MIT tuple (ADR-001). A
@@ -130,9 +124,14 @@ private:
 
   // --- Member functions ---
 
+  /// Looks up the handles of every interface the cycle uses, or says which one the framework did
+  /// not export.
+  [[nodiscard]] std::optional<std::string> resolve_handles();
+
   /// Copies all five fields for all joints into one immutable cycle snapshot. Taken BEFORE
   /// validation, so that safety projection and transport both consume the same object and no
-  /// transport can observe a partially updated tuple.
+  /// transport can observe a partially updated tuple. A field another thread holds reads NaN, so
+  /// write() rejects the tuple as non-finite rather than send what it could read of it.
   void snapshot_commands() noexcept;
 
   /// Writes `state` to the state interfaces of joint `slot`: the command joints first, then the
@@ -171,15 +170,14 @@ private:
   transport::SafetyManifest safety_manifest_{};
 
   // Which joints controllers command, which are only reported, and how each command reaches its
-  // motor. command_storage_ holds the command joints' tuples; state_storage_ the command joints'
-  // states and then the state-only joints'.
+  // motor. commands_ holds the command joints' tuples; states_ the command joints' states and then
+  // the state-only joints'.
   DriveLayout layout_;
-  std::vector<double> command_storage_;
-  std::vector<double> state_storage_;
+  std::vector<hardware_interface::CommandInterface::SharedPtr> commands_;
+  std::vector<hardware_interface::StateInterface::SharedPtr> states_;
   // The IMU's state interfaces, in kImuStateFields order. Empty when the description declares no
   // IMU. Holds NaN, the ros2_control "no value", whenever the transport has no valid sample.
-  std::vector<double> imu_storage_;
-  hardware_interface::HardwareInfo info_;
+  std::vector<hardware_interface::StateInterface::SharedPtr> imu_states_;
 
   // Preallocated. Nothing in the cycle may allocate.
   transport::CommandBatch command_snapshot_{};

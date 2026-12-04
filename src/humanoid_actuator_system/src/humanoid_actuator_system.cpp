@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include <limits>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -32,6 +33,7 @@ namespace
 // File-local helpers. Declared here, defined at the end of this file.
 std::string_view trigger_name(safety::Trigger trigger);
 std::string_view transport_error_name(transport::TransportError error);
+void publish(hardware_interface::StateInterface & state, double value) noexcept;
 }  // namespace
 
 // ---------------------------------------------------------------------------
@@ -41,7 +43,10 @@ std::string_view transport_error_name(transport::TransportError error);
 hardware_interface::CallbackReturn HumanoidActuatorSystem::on_init(
   const hardware_interface::HardwareComponentInterfaceParams & params)
 {
-  info_ = params.hardware_info;
+  // Sets info_ and parses the interfaces the framework exports once on_init() returns.
+  if (SystemInterface::on_init(params) != hardware_interface::CallbackReturn::SUCCESS) {
+    return fail("ros2_control could not parse the description's interfaces");
+  }
   if (const auto violation = hardware_contract_violation(info_)) {
     return fail(std::format("Robot description: {}", *violation));
   }
@@ -133,7 +138,17 @@ hardware_interface::CallbackReturn HumanoidActuatorSystem::on_configure(
       parameters_.transport_plugin.c_str());
   }
 
-  // 7. Preallocate batches
+  // 7. Preallocate batches, and look up the interfaces the cycle uses.
+  if (const auto error = resolve_handles()) {
+    return fail(*error);
+  }
+  // Until a controller writes them, the tuples hold zeros, as the storage they replace did: a
+  // switch not requested as soon as possible runs on the service thread and can pass authority
+  // before the new owner's first update(), and write() then sends zero gains and torque rather
+  // than stopping.
+  for (const auto & command : commands_) {
+    static_cast<void>(command->set_value(0.0, /*wait_for_lock=*/ true));
+  }
   command_snapshot_ = transport::CommandBatch{};
   feedback_ = transport::FeedbackBatch{};
   command_snapshot_.joint_count = joint_count;
@@ -230,59 +245,6 @@ hardware_interface::CallbackReturn HumanoidActuatorSystem::on_shutdown(
 }
 
 // ---------------------------------------------------------------------------
-// Interface export
-// ---------------------------------------------------------------------------
-
-std::vector<hardware_interface::StateInterface::ConstSharedPtr>
-HumanoidActuatorSystem::on_export_state_interfaces()
-{
-  constexpr auto & kFields = transport::kJointStateFields;
-  std::vector<std::string> joints = layout_.command_joints;
-  joints.insert(joints.end(), layout_.passive_joints.begin(), layout_.passive_joints.end());
-  std::vector<hardware_interface::StateInterface::ConstSharedPtr> interfaces;
-  interfaces.reserve(joints.size() * kFields.size());
-
-  state_storage_.resize(joints.size() * kFields.size(), 0.0);
-
-  for (std::size_t j = 0; j < joints.size(); ++j) {
-    for (std::size_t f = 0; f < kFields.size(); ++f) {
-      interfaces.push_back(std::make_shared<hardware_interface::StateInterface>(
-        joints[j], std::string{kFields[f].name}, &state_storage_[j * kFields.size() + f]));
-    }
-  }
-
-  // hardware_contract_violation() has checked that these are the kImuStateFields, once each.
-  imu_storage_.assign(
-    info_.sensors.empty() ? 0U : transport::kImuStateFields.size(),
-    std::numeric_limits<double>::quiet_NaN());
-  for (std::size_t f = 0; f < imu_storage_.size(); ++f) {
-    interfaces.push_back(std::make_shared<hardware_interface::StateInterface>(
-        info_.sensors.front().name, std::string{transport::kImuStateFields[f].name},
-        &imu_storage_[f]));
-  }
-  return interfaces;
-}
-
-std::vector<hardware_interface::CommandInterface::SharedPtr>
-HumanoidActuatorSystem::on_export_command_interfaces()
-{
-  constexpr auto & kFields = transport::kMitFields;
-  std::vector<hardware_interface::CommandInterface::SharedPtr> interfaces;
-  const auto & joints = layout_.command_joints;
-  interfaces.reserve(joints.size() * kFields.size());
-
-  command_storage_.resize(joints.size() * kFields.size(), 0.0);
-
-  for (std::size_t j = 0; j < joints.size(); ++j) {
-    for (std::size_t f = 0; f < kFields.size(); ++f) {
-      interfaces.push_back(std::make_shared<hardware_interface::CommandInterface>(
-        joints[j], std::string{kFields[f].name}, &command_storage_[j * kFields.size() + f]));
-    }
-  }
-  return interfaces;
-}
-
-// ---------------------------------------------------------------------------
 // Mode switching
 // ---------------------------------------------------------------------------
 
@@ -328,7 +290,7 @@ hardware_interface::return_type HumanoidActuatorSystem::read(
   // No transport call here. The single exchange() happens in write().
   //
   // The first read() after activation has no answered feedback, so the state interfaces keep
-  // their last values (zeros before any exchange has answered).
+  // their last values (NaN, the ros2_control "no value", before any exchange has answered).
 
   // The single judge of each cycle (ADR-002 command-loss counting): feedback that does not answer
   // the last command -- including one left stale by a failed exchange -- is a bad cycle.
@@ -363,9 +325,10 @@ hardware_interface::return_type HumanoidActuatorSystem::read(
   // An invalid sample reads NaN rather than the last or a zero value: a robot that is falling must
   // not look like one standing still.
   constexpr auto & kImuFields = transport::kImuStateFields;
-  for (std::size_t f = 0; f < imu_storage_.size(); ++f) {
-    imu_storage_[f] = feedback_.imu.valid ?
-      feedback_.imu.*kImuFields[f].member : std::numeric_limits<double>::quiet_NaN();
+  for (std::size_t f = 0; f < imu_states_.size(); ++f) {
+    publish(
+      *imu_states_[f], feedback_.imu.valid ?
+      feedback_.imu.*kImuFields[f].member : std::numeric_limits<double>::quiet_NaN());
   }
 
   return hardware_interface::return_type::OK;
@@ -460,7 +423,9 @@ void HumanoidActuatorSystem::snapshot_commands() noexcept
   constexpr auto & kFields = transport::kMitFields;
   for (std::size_t i = 0; i < joint_manifest_.joint_count; ++i) {
     for (std::size_t f = 0; f < kFields.size(); ++f) {
-      command_snapshot_.joints[i].*kFields[f].member = command_storage_[i * kFields.size() + f];
+      command_snapshot_.joints[i].*kFields[f].member =
+        commands_[i * kFields.size() + f]->get_optional().value_or(
+        std::numeric_limits<double>::quiet_NaN());
     }
   }
 }
@@ -470,8 +435,41 @@ void HumanoidActuatorSystem::write_state(
 {
   constexpr auto & kFields = transport::kJointStateFields;
   for (std::size_t f = 0; f < kFields.size(); ++f) {
-    state_storage_[slot * kFields.size() + f] = state.*kFields[f].member;
+    publish(*states_[slot * kFields.size() + f], state.*kFields[f].member);
   }
+}
+
+std::optional<std::string> HumanoidActuatorSystem::resolve_handles()
+{
+  const auto name = [](std::string_view prefix, std::string_view field) {
+      return std::format("{}/{}", prefix, field);
+    };
+  commands_.clear();
+  states_.clear();
+  imu_states_.clear();
+  // hardware_contract_violation() has checked that the description declares each of these once.
+  try {
+    for (const auto & joint : layout_.command_joints) {
+      for (const auto & field : transport::kMitFields) {
+        commands_.push_back(get_command_interface_handle(name(joint, field.name)));
+      }
+    }
+    for (const auto * joints : {&layout_.command_joints, &layout_.passive_joints}) {
+      for (const auto & joint : *joints) {
+        for (const auto & field : transport::kJointStateFields) {
+          states_.push_back(get_state_interface_handle(name(joint, field.name)));
+        }
+      }
+    }
+    for (const auto & sensor : info_.sensors) {
+      for (const auto & field : transport::kImuStateFields) {
+        imu_states_.push_back(get_state_interface_handle(name(sensor.name, field.name)));
+      }
+    }
+  } catch (const std::runtime_error & e) {
+    return std::format("An interface the description declares was not exported: {}", e.what());
+  }
+  return std::nullopt;
 }
 
 void HumanoidActuatorSystem::log_exchange_stats() const
@@ -593,6 +591,13 @@ std::string_view transport_error_name(transport::TransportError error)
     case TransportError::kHardwareFault: return "hardware fault";
   }
   return "unknown";
+}
+
+/// Sets `state`, unless another thread is reading it this instant: then it keeps the last
+/// cycle's value until the next read(), which is better than stopping the robot over it.
+void publish(hardware_interface::StateInterface & state, double value) noexcept
+{
+  static_cast<void>(state.set_value(value));
 }
 
 }  // namespace
