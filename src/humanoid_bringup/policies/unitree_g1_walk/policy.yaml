@@ -33,8 +33,9 @@ walk_policy:
     command_scale: [2.0, 2.0, 0.25]   # vx, vy, yaw rate
     command_limit: [1.0, 1.0, 1.0]    # the trained command ranges (|vx|, |vy|, |yaw rate|)
     gait_period_s: 0.8            # the phase clock the policy observes
-    # Order of the humanoid_mit_controller `joints`. The node publishes references in this order
-    # and refuses to start if /joint_states does not carry exactly these joints.
+    # The humanoid_mit_controller `joints`, in any order: each reference names them all, since the
+    # controller drops one that lacks a joint. The node refuses to start if /joint_states does not
+    # carry exactly these joints.
     controlled_joints:
       - left_hip_pitch_joint
       - left_hip_roll_joint
@@ -83,8 +84,36 @@ humanoid_mit_controller:
     # hold the pose the 12-DOF training model fixed rigidly. They must be stiff: at 100 and 30 the
     # upper body sags and the policy falls within seconds; at 500/10 and 200/5 it walks. 500 and 10
     # are the safety manifest's provisional stiffness and damping caps.
-    kp: [100.0, 100.0, 100.0, 150.0, 40.0, 40.0, 100.0, 100.0, 100.0, 150.0, 40.0, 40.0, 500.0, 500.0, 500.0, 200.0, 200.0, 200.0, 200.0, 200.0, 200.0, 200.0, 200.0, 200.0, 200.0, 200.0, 200.0, 200.0, 200.0]
-    kd: [2.0, 2.0, 2.0, 4.0, 2.0, 2.0, 2.0, 2.0, 2.0, 4.0, 2.0, 2.0, 10.0, 10.0, 10.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0, 5.0]
+    gains:
+      left_hip_pitch_joint: {kp: 100.0, kd: 2.0}
+      left_hip_roll_joint: {kp: 100.0, kd: 2.0}
+      left_hip_yaw_joint: {kp: 100.0, kd: 2.0}
+      left_knee_joint: {kp: 150.0, kd: 4.0}
+      left_ankle_pitch_joint: {kp: 40.0, kd: 2.0}
+      left_ankle_roll_joint: {kp: 40.0, kd: 2.0}
+      right_hip_pitch_joint: {kp: 100.0, kd: 2.0}
+      right_hip_roll_joint: {kp: 100.0, kd: 2.0}
+      right_hip_yaw_joint: {kp: 100.0, kd: 2.0}
+      right_knee_joint: {kp: 150.0, kd: 4.0}
+      right_ankle_pitch_joint: {kp: 40.0, kd: 2.0}
+      right_ankle_roll_joint: {kp: 40.0, kd: 2.0}
+      waist_yaw_joint: {kp: 500.0, kd: 10.0}
+      waist_roll_joint: {kp: 500.0, kd: 10.0}
+      waist_pitch_joint: {kp: 500.0, kd: 10.0}
+      left_shoulder_pitch_joint: {kp: 200.0, kd: 5.0}
+      left_shoulder_roll_joint: {kp: 200.0, kd: 5.0}
+      left_shoulder_yaw_joint: {kp: 200.0, kd: 5.0}
+      left_elbow_joint: {kp: 200.0, kd: 5.0}
+      left_wrist_roll_joint: {kp: 200.0, kd: 5.0}
+      left_wrist_pitch_joint: {kp: 200.0, kd: 5.0}
+      left_wrist_yaw_joint: {kp: 200.0, kd: 5.0}
+      right_shoulder_pitch_joint: {kp: 200.0, kd: 5.0}
+      right_shoulder_roll_joint: {kp: 200.0, kd: 5.0}
+      right_shoulder_yaw_joint: {kp: 200.0, kd: 5.0}
+      right_elbow_joint: {kp: 200.0, kd: 5.0}
+      right_wrist_roll_joint: {kp: 200.0, kd: 5.0}
+      right_wrist_pitch_joint: {kp: 200.0, kd: 5.0}
+      right_wrist_yaw_joint: {kp: 200.0, kd: 5.0}
 
 # SIL only. The robot starts in the default stance, as every training episode did, so the policy
 # can hold it from its first step. Must equal walk_policy `default_angles` (a test checks).

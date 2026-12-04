@@ -5,6 +5,7 @@
 
 #include <gmock/gmock.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -36,17 +37,34 @@ const std::vector<std::string> kJoints{"hip", "knee"};
 const std::vector<double> kKp{40.0, 60.0};
 const std::vector<double> kKd{1.0, 2.0};
 
+/// kJoints and their gains, as a parameter file gives them.
+std::vector<rclcpp::Parameter> parameters()
+{
+  std::vector<rclcpp::Parameter> parameters{{"joints", kJoints}};
+  for (std::size_t j = 0; j < kJoints.size(); ++j) {
+    parameters.emplace_back("gains." + kJoints[j] + ".kp", kKp[j]);
+    parameters.emplace_back("gains." + kJoints[j] + ".kd", kKd[j]);
+  }
+  return parameters;
+}
+
+controller_interface::return_type init(
+  MitImpedanceController & controller, std::vector<rclcpp::Parameter> parameters)
+{
+  controller_interface::ControllerInterfaceParams params;
+  params.controller_name = "mit_controller";
+  params.node_options = rclcpp::NodeOptions()
+    .use_intra_process_comms(true)
+    .parameter_overrides(std::move(parameters));
+  return controller.init(params);
+}
+
 class MitController : public ::testing::Test
 {
 protected:
   void SetUp() override
   {
-    controller_interface::ControllerInterfaceParams params;
-    params.controller_name = "mit_controller";
-    params.node_options = rclcpp::NodeOptions()
-      .use_intra_process_comms(true)
-      .parameter_overrides({{"joints", kJoints}, {"kp", kKp}, {"kd", kKd}});
-    ASSERT_EQ(controller_.init(params), controller_interface::return_type::OK);
+    ASSERT_EQ(init(controller_, parameters()), controller_interface::return_type::OK);
     ASSERT_EQ(controller_.configure().id(), State::PRIMARY_STATE_INACTIVE);
     executor_.add_node(controller_.get_node()->get_node_base_interface());
 
@@ -203,6 +221,30 @@ TEST_F(MitController, AFailedActivationUnsubscribesFromReferences)
   measure({0.3, std::numeric_limits<double>::quiet_NaN()});
   ASSERT_EQ(activate(), State::PRIMARY_STATE_UNCONFIGURED);
   EXPECT_EQ(publisher_->get_intra_process_subscription_count(), 0U);
+}
+
+// The gains have no default: a policy is trained against specific ones.
+TEST(MitControllerGains, AJointWithoutGainsIsNotLoaded)
+{
+  auto without = parameters();
+  std::erase_if(without, [](const auto & p) {return p.get_name() == "gains.knee.kd";});
+  MitImpedanceController controller;
+  EXPECT_EQ(init(controller, without), controller_interface::return_type::ERROR);
+}
+
+TEST(MitControllerGains, ANegativeOrNonFiniteGainIsNotConfigured)
+{
+  for (const double gain : {-1.0, std::numeric_limits<double>::quiet_NaN(),
+      std::numeric_limits<double>::infinity()})
+  {
+    auto with = parameters();
+    std::ranges::replace_if(
+      with, [](const auto & p) {return p.get_name() == "gains.knee.kp";},
+      rclcpp::Parameter{"gains.knee.kp", gain});
+    MitImpedanceController controller;
+    ASSERT_EQ(init(controller, with), controller_interface::return_type::OK);
+    EXPECT_EQ(controller.configure().id(), State::PRIMARY_STATE_UNCONFIGURED) << gain;
+  }
 }
 
 struct MalformedReference

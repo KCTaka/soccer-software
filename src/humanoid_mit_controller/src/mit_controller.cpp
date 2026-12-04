@@ -9,10 +9,10 @@
 #include <bitset>
 #include <cmath>
 #include <string>
+#include <utility>
 #include <variant>
 
 #include "hardware_interface/types/hardware_interface_type_values.hpp"
-#include "humanoid_mit_controller/gains.hpp"
 #include "humanoid_mit_controller/mit_controller_parameters.hpp"
 #include "pluginlib/class_list_macros.hpp"
 
@@ -64,16 +64,22 @@ controller_interface::CallbackReturn MitImpedanceController::on_configure(
   joint_names_ = parameters.joints;
   num_joints_ = joint_names_.size();
 
-  const auto kp = resolve_gains("kp", parameters.kp, parameters.default_kp, num_joints_);
-  const auto kd = resolve_gains("kd", parameters.kd, parameters.default_kd, num_joints_);
-  for (const auto * result : {&kp, &kd}) {
-    if (const auto * error = std::get_if<std::string>(result)) {
-      RCLCPP_ERROR(get_node()->get_logger(), "on_configure: %s", error->c_str());
-      return controller_interface::CallbackReturn::ERROR;
+  // The schema declares and requires both gains for every joint in `joints`.
+  kp_.clear();
+  kd_.clear();
+  for (const auto & joint : joint_names_) {
+    const auto & gains = parameters.gains.joints_map.at(joint);
+    for (const auto & [name, gain] : {std::pair{"kp", gains.kp}, std::pair{"kd", gains.kd}}) {
+      if (!std::isfinite(gain) || gain < 0.0) {
+        RCLCPP_ERROR(
+          get_node()->get_logger(), "on_configure: gains.%s.%s must be finite and non-negative, "
+          "got %f", joint.c_str(), name, gain);
+        return controller_interface::CallbackReturn::ERROR;
+      }
     }
+    kp_.push_back(gains.kp);
+    kd_.push_back(gains.kd);
   }
-  kp_ = std::get<std::vector<double>>(kp);
-  kd_ = std::get<std::vector<double>>(kd);
 
   // Non-RT subscription. Callback runs on executor thread, writes to SPSC buffer.
   ref_sub_ = get_node()->create_subscription<sensor_msgs::msg::JointState>(

@@ -18,14 +18,18 @@ humanoidactuatorsystem:
     transport_plugin: "humanoid_transport_stm32/Stm32SerialTransport"
 humanoid_mit_controller:
   ros__parameters:
-    # Bench impedance: kp 15 N*m/rad, kd 1 N*m*s/rad on every joint (matches the slave's configured
-    # default_kp/default_kd). The pre-first-reference fallback holds at the measured position with
-    # these gains, so a joint is never limp.
-    default_kp: 15.0
-    default_kd: 1.0
     joints:
       - bench_j1
       - bench_j2
       - bench_j3
       - bench_j4
       - bench_j5
+    # Bench impedance: kp 15 N*m/rad, kd 1 N*m*s/rad on every joint (matches the slave's configured
+    # default_kp/default_kd). The pre-first-reference fallback holds at the measured position with
+    # these gains, so a joint is never limp.
+    gains:
+      bench_j1: {kp: 15.0, kd: 1.0}
+      bench_j2: {kp: 15.0, kd: 1.0}
+      bench_j3: {kp: 15.0, kd: 1.0}
+      bench_j4: {kp: 15.0, kd: 1.0}
+      bench_j5: {kp: 15.0, kd: 1.0}
