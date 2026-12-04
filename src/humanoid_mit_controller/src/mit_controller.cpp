@@ -62,7 +62,6 @@ controller_interface::CallbackReturn MitImpedanceController::on_configure(
     return controller_interface::CallbackReturn::ERROR;
   }
   joint_names_ = parameters.joints;
-  num_joints_ = joint_names_.size();
 
   // The schema declares and requires both gains for every joint in `joints`.
   kp_.clear();
@@ -105,12 +104,13 @@ controller_interface::CallbackReturn MitImpedanceController::on_configure(
 controller_interface::CallbackReturn MitImpedanceController::on_activate(
   const rclcpp_lifecycle::State & /*previous_state*/)
 {
-  const std::size_t commands = num_joints_ * transport::kMitFields.size();
-  if (command_interfaces_.size() != commands || state_interfaces_.size() != num_joints_) {
+  const std::size_t joints = joint_names_.size();
+  const std::size_t commands = joints * transport::kMitFields.size();
+  if (command_interfaces_.size() != commands || state_interfaces_.size() != joints) {
     RCLCPP_ERROR(
       get_node()->get_logger(),
       "on_activate: expected %zu command and %zu state interfaces, got %zu and %zu",
-      commands, num_joints_, command_interfaces_.size(), state_interfaces_.size());
+      commands, joints, command_interfaces_.size(), state_interfaces_.size());
     return controller_interface::CallbackReturn::ERROR;
   }
 
@@ -118,7 +118,7 @@ controller_interface::CallbackReturn MitImpedanceController::on_activate(
   // zero-gain hold is limp, and a limp joint under load sags. This also drops any reference
   // published before activation.
   ReferenceFrame hold{};
-  for (std::size_t j = 0U; j < num_joints_; ++j) {
+  for (std::size_t j = 0U; j < joints; ++j) {
     const auto position = state_interfaces_[j].get_optional();
     if (!position || !std::isfinite(*position)) {
       RCLCPP_ERROR(
@@ -138,7 +138,6 @@ controller_interface::CallbackReturn MitImpedanceController::on_cleanup(
   const std::scoped_lock lock{reference_mutex_};
   ref_sub_.reset();
   joint_names_.clear();
-  num_joints_ = 0U;
   return controller_interface::CallbackReturn::SUCCESS;
 }
 
@@ -167,7 +166,7 @@ MitImpedanceController::command_interface_configuration() const
 {
   controller_interface::InterfaceConfiguration config;
   config.type = controller_interface::interface_configuration_type::INDIVIDUAL;
-  config.names.reserve(num_joints_ * transport::kMitFields.size());
+  config.names.reserve(joint_names_.size() * transport::kMitFields.size());
   for (const auto & joint : joint_names_) {
     for (const auto & field : transport::kMitFields) {
       config.names.push_back(interface_name(joint, field.name));
@@ -182,7 +181,7 @@ MitImpedanceController::state_interface_configuration() const
   // Each joint's position, for the hold on_activate() commands.
   controller_interface::InterfaceConfiguration config;
   config.type = controller_interface::interface_configuration_type::INDIVIDUAL;
-  config.names.reserve(num_joints_);
+  config.names.reserve(joint_names_.size());
   for (const auto & joint : joint_names_) {
     config.names.push_back(interface_name(joint, hardware_interface::HW_IF_POSITION));
   }
@@ -203,7 +202,7 @@ controller_interface::return_type MitImpedanceController::update(
   }
 
   // Command interfaces are ordered: [joint0/pos, joint0/vel, ..., jointN/damping]
-  for (std::size_t j = 0U; j < num_joints_; ++j) {
+  for (std::size_t j = 0U; j < joint_names_.size(); ++j) {
     const std::size_t base = j * transport::kMitFields.size();
     for (std::size_t f = 0U; f < transport::kMitFields.size(); ++f) {
       const double value = reference->joints[j].*transport::kMitFields[f].member;
@@ -252,7 +251,7 @@ MitImpedanceController::ReferenceOrError MitImpedanceController::make_reference(
     frame.joints[j] = joint_command(
       j, msg.position[i], value_or_zero(msg.velocity, i), value_or_zero(msg.effort, i));
   }
-  for (std::size_t j = 0U; j < num_joints_; ++j) {
+  for (std::size_t j = 0U; j < joint_names_.size(); ++j) {
     if (!named.test(j)) {
       return std::format("lacks '{}'", joint_names_[j]);
     }
