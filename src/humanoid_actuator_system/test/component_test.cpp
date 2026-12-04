@@ -18,6 +18,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <rclcpp/rclcpp.hpp>
@@ -34,6 +35,7 @@ namespace
 {
 
 using hardware_interface::return_type;
+using ::testing::IsEmpty;
 using ::testing::UnorderedElementsAreArray;
 namespace states = hardware_interface::lifecycle_state_names;
 
@@ -80,11 +82,17 @@ protected:
     }
   }
 
+  void configure() {ASSERT_EQ(system_.configure().label(), states::INACTIVE);}
+
   void activate()
   {
-    ASSERT_EQ(system_.configure().label(), states::INACTIVE);
+    if (system_.get_lifecycle_state().label() == states::UNCONFIGURED) {
+      configure();
+    }
     ASSERT_EQ(system_.activate().label(), states::ACTIVE);
   }
+
+  void deactivate() {ASSERT_EQ(system_.deactivate().label(), states::INACTIVE);}
 
   /// What the description declares, as "<joint or sensor>/<interface>".
   std::vector<std::string> declared(bool commands) const
@@ -105,6 +113,18 @@ protected:
   double state(const std::string & name) const
   {
     return states_.at(name)->get_optional().value();
+  }
+
+  /// The state interfaces that read a value rather than NaN.
+  std::vector<std::string> with_value() const
+  {
+    std::vector<std::string> names;
+    for (const auto & [name, _] : states_) {
+      if (!std::isnan(state(name))) {
+        names.push_back(name);
+      }
+    }
+    return names;
   }
 
   void command(const std::string & name, double value)
@@ -155,8 +175,13 @@ private:
   std::shared_ptr<rclcpp::Clock> clock_ = std::make_shared<rclcpp::Clock>(RCL_ROS_TIME);
   std::shared_ptr<rclcpp::Executor> executor_ =
     std::make_shared<rclcpp::executors::SingleThreadedExecutor>();
-  hardware_interface::System system_{
+  // Moved into place, as the resource manager stores every component: only the move constructor
+  // and activate() reset the framework's read-cycle time. Built in place, it keeps
+  // rclcpp::Time's system-time default, and a read() before the first activation throws when
+  // subtracting it from the ROS time the controller manager passes.
+  hardware_interface::System built_{
     std::make_unique<humanoid::actuator_system::HumanoidActuatorSystem>()};
+  hardware_interface::System system_{std::move(built_)};
   std::int64_t cycles_{0};
 };
 
@@ -182,6 +207,36 @@ TEST_F(ActuatorSystem, ReadPublishesTheFeedbackOfTheLastExchange)
   for (const auto & [name, _] : states_) {
     EXPECT_TRUE(std::isfinite(state(name))) << name;
   }
+}
+
+// The controller manager calls read() while INACTIVE too, where nothing is sent.
+TEST_F(ActuatorSystem, AConfiguredComponentReadsNoValueAndOwesNoAnswer)
+{
+  configure();
+  for (int i = 0; i < 10; ++i) {
+    ASSERT_EQ(read(), return_type::OK) << "read " << i;
+  }
+  EXPECT_THAT(with_value(), IsEmpty());
+}
+
+// A run's answers describe the robot as it was then.
+TEST_F(ActuatorSystem, AnEndedRunLeavesNoValueBehind)
+{
+  activate();
+  ASSERT_EQ(cycle(), return_type::OK);
+  ASSERT_EQ(read(), return_type::OK);
+  ASSERT_THAT(with_value(), UnorderedElementsAreArray(keys(states_)));
+
+  deactivate();
+  ASSERT_EQ(read(), return_type::OK);
+  EXPECT_THAT(with_value(), IsEmpty()) << "while inactive";
+
+  activate();
+  ASSERT_EQ(read(), return_type::OK);
+  EXPECT_THAT(with_value(), IsEmpty()) << "before this activation's first answer";
+  ASSERT_EQ(write(), return_type::OK);
+  ASSERT_EQ(read(), return_type::OK);
+  EXPECT_THAT(with_value(), UnorderedElementsAreArray(keys(states_)));
 }
 
 TEST_F(ActuatorSystem, WriteSendsTheTupleTheCommandInterfacesHold)

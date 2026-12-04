@@ -30,6 +30,9 @@ namespace humanoid::actuator_system
 
 namespace
 {
+/// The ros2_control "no value", which a state interface reads when nothing was measured.
+constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
+
 // File-local helpers. Declared here, defined at the end of this file.
 std::string_view trigger_name(safety::Trigger trigger);
 std::string_view transport_error_name(transport::TransportError error);
@@ -196,6 +199,7 @@ hardware_interface::CallbackReturn HumanoidActuatorSystem::on_deactivate(
   if (transport_) {
     transport_->deactivate();
   }
+  last_sent_sequence_.reset();
   log_exchange_stats();
   return hardware_interface::CallbackReturn::SUCCESS;
 }
@@ -225,6 +229,7 @@ hardware_interface::CallbackReturn HumanoidActuatorSystem::on_error(
   if (transport_) {
     transport_->deactivate();
   }
+  last_sent_sequence_.reset();
   return hardware_interface::CallbackReturn::SUCCESS;
 }
 
@@ -288,9 +293,18 @@ hardware_interface::return_type HumanoidActuatorSystem::read(
 
   // Copy feedback stored by the previous write() into state interfaces.
   // No transport call here. The single exchange() happens in write().
-  //
-  // The first read() after activation has no answered feedback, so the state interfaces keep
-  // their last values (NaN, the ros2_control "no value", before any exchange has answered).
+
+  // No command is outstanding before the first write() after activation, nor while INACTIVE: no
+  // answer is owed, so the cycle is not judged, and nothing is measured. Filled here, on the
+  // real-time thread, because controllers read these interfaces while lifecycle callbacks run.
+  if (!last_sent_sequence_) {
+    for (const auto * states : {&states_, &imu_states_}) {
+      for (const auto & state : *states) {
+        publish(*state, kNaN);
+      }
+    }
+    return hardware_interface::return_type::OK;
+  }
 
   // The single judge of each cycle (ADR-002 command-loss counting): feedback that does not answer
   // the last command -- including one left stale by a failed exchange -- is a bad cycle.
@@ -326,9 +340,7 @@ hardware_interface::return_type HumanoidActuatorSystem::read(
   // not look like one standing still.
   constexpr auto & kImuFields = transport::kImuStateFields;
   for (std::size_t f = 0; f < imu_states_.size(); ++f) {
-    publish(
-      *imu_states_[f], feedback_.imu.valid ?
-      feedback_.imu.*kImuFields[f].member : std::numeric_limits<double>::quiet_NaN());
+    publish(*imu_states_[f], feedback_.imu.valid ? feedback_.imu.*kImuFields[f].member : kNaN);
   }
 
   return hardware_interface::return_type::OK;

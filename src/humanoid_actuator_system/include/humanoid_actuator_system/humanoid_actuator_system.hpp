@@ -171,12 +171,13 @@ private:
 
   // Which joints controllers command, which are only reported, and how each command reaches its
   // motor. commands_ holds the command joints' tuples; states_ the command joints' states and then
-  // the state-only joints'.
+  // the state-only joints'. A state reads NaN, the ros2_control "no value", until an exchange
+  // answers a command sent in this activation.
   DriveLayout layout_;
   std::vector<hardware_interface::CommandInterface::SharedPtr> commands_;
   std::vector<hardware_interface::StateInterface::SharedPtr> states_;
   // The IMU's state interfaces, in kImuStateFields order. Empty when the description declares no
-  // IMU. Holds NaN, the ros2_control "no value", whenever the transport has no valid sample.
+  // IMU. Holds NaN, as the joint states do, whenever the transport has no valid sample.
   std::vector<hardware_interface::StateInterface::SharedPtr> imu_states_;
 
   // Preallocated. Nothing in the cycle may allocate.
@@ -188,7 +189,8 @@ private:
   transport::ExchangeStats stats_{};
 
   // Sequence of the most recent command handed to exchange(), whether or not it succeeded. The
-  // next read() accepts feedback only if it answers this sequence. nullopt until the first send.
+  // next read() accepts feedback only if it answers this sequence. nullopt from activation until
+  // the first send, and once the run ends (deactivate, error), since INACTIVE sends nothing.
   std::optional<transport::CycleSequence> last_sent_sequence_;
   // Outcome of that exchange, so read() can report why a cycle was bad.
   transport::TransportError last_exchange_error_{transport::TransportError::kNone};
