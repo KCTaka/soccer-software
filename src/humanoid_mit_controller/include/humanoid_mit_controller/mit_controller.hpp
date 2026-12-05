@@ -78,6 +78,15 @@ private:
   /// A reference, or why a message gives none. (std::expected is C++23.)
   using ReferenceOrError = std::variant<ReferenceFrame, std::string>;
 
+  /// Everything on_configure() reads from ROS parameters, checked, as plain values. The gains are
+  /// in joint_names order, and every reference carries them, the activation hold included.
+  struct Parameters
+  {
+    std::vector<std::string> joint_names;  // the `joints` parameter
+    std::vector<double> kp;  // N*m/rad
+    std::vector<double> kd;  // N*m*s/rad
+  };
+
   /// Builds the full interface name: "joint_name/suffix".
   static std::string interface_name(
     const std::string & joint, std::string_view suffix);
@@ -92,12 +101,8 @@ private:
     std::size_t j, double position, double velocity, double effort) const;
 
   // --- Parameters ---
-  std::unique_ptr<mit_controller_parameters::ParamListener> parameters_;
-  std::vector<std::string> joint_names_;
-  // Each joint's gains, in joint_names_ order, read at configure. Every reference carries them, the
-  // activation hold included.
-  std::vector<double> kp_;
-  std::vector<double> kd_;
+  std::unique_ptr<mit_controller_parameters::ParamListener> param_listener_;
+  Parameters parameters_;
 
   // --- Non-real-time reference ingress ---
   // Held by the reference callback and by every transition that sets ref_sub_ or what the callback
@@ -107,7 +112,7 @@ private:
   ReferenceBuffer reference_buffer_;
   // Rate-limits the callback's warnings. Steady, because ROS time can stand still or step back.
   rclcpp::Clock log_clock_{RCL_STEADY_TIME};
-  // Declared after everything its callback uses (joints, gains, the mutex, reference_buffer_,
+  // Declared after everything its callback uses (parameters_, the mutex, reference_buffer_,
   // log_clock_): members are destroyed in reverse order, so the subscription is torn down first.
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr ref_sub_;
 };
