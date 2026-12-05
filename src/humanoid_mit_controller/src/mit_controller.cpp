@@ -77,8 +77,6 @@ controller_interface::CallbackReturn MitImpedanceController::on_configure(
     kp.push_back(gains.kp);
     kd.push_back(gains.kd);
   }
-  // Only a complete, checked set replaces the last one. A callback still running from the last
-  // configuration keeps that input alive and publishes into its buffer, which nothing reads.
   input_ = std::make_shared<ReferenceInput>(
     Parameters{.joint_names = ros.joints, .kp = std::move(kp), .kd = std::move(kd)});
   ref_sub_ = get_node()->create_subscription<sensor_msgs::msg::JointState>(
@@ -190,7 +188,7 @@ MitImpedanceController::state_interface_configuration() const
 }
 
 // ---------------------------------------------------------------------------
-// The 200 Hz loop
+// Real-time loop
 // ---------------------------------------------------------------------------
 
 controller_interface::return_type MitImpedanceController::update(

@@ -1,8 +1,6 @@
 // Copyright 2026 UTRA-RoboSoccer
-// Reference handoff for the 200 Hz control loop.
-//
-// Producer: the controller's reference subscription, on the executor thread.
-// Consumer: the controller's real-time thread (update(), on_activate(), on_deactivate()).
+// Reference handoff to the real-time loop. Producer: the controller's reference callback.
+// Consumer: update() and on_activate(), which never run at the same time.
 #ifndef HUMANOID_MIT_CONTROLLER__REFERENCE_BUFFER_HPP_
 #define HUMANOID_MIT_CONTROLLER__REFERENCE_BUFFER_HPP_
 
@@ -14,8 +12,7 @@
 namespace humanoid::control
 {
 
-/// A single reference frame: what the controller should command this cycle, in its joint order.
-/// Reuses the transport JointCommand layout for the five MIT fields.
+/// What the controller commands this cycle, in its joint order.
 struct ReferenceFrame
 {
   std::array<transport::JointCommand, transport::kMaxJoints> joints{};
