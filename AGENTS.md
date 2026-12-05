@@ -38,3 +38,5 @@ display (the Jetson over Remote-SSH) use `rviz:=false foxglove:=true` and open F
 - No counter without a reader; account for a call at its single caller.
 - Formatting is `ament_uncrustify` only. Do not add a `.clang-format`.
 - Commit messages follow [.github/git-commit-instructions.md](.github/git-commit-instructions.md).
+- Comments follow [docs/standards/COMMENTS.md](docs/standards/COMMENTS.md); read it before writing
+  or editing one.
