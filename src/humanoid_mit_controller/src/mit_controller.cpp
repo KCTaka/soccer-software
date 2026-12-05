@@ -41,7 +41,7 @@ MitImpedanceController::~MitImpedanceController() = default;
 controller_interface::CallbackReturn MitImpedanceController::on_init()
 {
   try {
-    parameters_ = std::make_unique<mit_controller_parameters::ParamListener>(get_node());
+    param_listener_ = std::make_unique<mit_controller_parameters::ParamListener>(get_node());
   } catch (const std::exception & e) {
     RCLCPP_ERROR(get_node()->get_logger(), "on_init: %s", e.what());
     return controller_interface::CallbackReturn::ERROR;
@@ -53,21 +53,20 @@ controller_interface::CallbackReturn MitImpedanceController::on_configure(
   const rclcpp_lifecycle::State & /*previous_state*/)
 {
   const std::scoped_lock lock{reference_mutex_};
-  const auto parameters = parameters_->get_params();
-  if (parameters.joints.size() > transport::kMaxJoints) {
+  const auto ros = param_listener_->get_params();
+  if (ros.joints.size() > transport::kMaxJoints) {
     RCLCPP_ERROR(
       get_node()->get_logger(),
       "on_configure: %zu joints exceeds kMaxJoints=%zu",
-      parameters.joints.size(), transport::kMaxJoints);
+      ros.joints.size(), transport::kMaxJoints);
     return controller_interface::CallbackReturn::ERROR;
   }
-  joint_names_ = parameters.joints;
 
   // The schema declares and requires both gains for every joint in `joints`.
-  kp_.clear();
-  kd_.clear();
-  for (const auto & joint : joint_names_) {
-    const auto & gains = parameters.gains.joints_map.at(joint);
+  std::vector<double> kp;
+  std::vector<double> kd;
+  for (const auto & joint : ros.joints) {
+    const auto & gains = ros.gains.joints_map.at(joint);
     for (const auto & [name, gain] : {std::pair{"kp", gains.kp}, std::pair{"kd", gains.kd}}) {
       if (!std::isfinite(gain) || gain < 0.0) {
         RCLCPP_ERROR(
@@ -76,9 +75,11 @@ controller_interface::CallbackReturn MitImpedanceController::on_configure(
         return controller_interface::CallbackReturn::ERROR;
       }
     }
-    kp_.push_back(gains.kp);
-    kd_.push_back(gains.kd);
+    kp.push_back(gains.kp);
+    kd.push_back(gains.kd);
   }
+  // Only a complete, checked set replaces the last one.
+  parameters_ = {.joint_names = ros.joints, .kp = std::move(kp), .kd = std::move(kd)};
 
   // Non-RT subscription. Callback runs on executor thread, writes to SPSC buffer.
   ref_sub_ = get_node()->create_subscription<sensor_msgs::msg::JointState>(
@@ -104,7 +105,7 @@ controller_interface::CallbackReturn MitImpedanceController::on_configure(
 controller_interface::CallbackReturn MitImpedanceController::on_activate(
   const rclcpp_lifecycle::State & /*previous_state*/)
 {
-  const std::size_t joints = joint_names_.size();
+  const std::size_t joints = parameters_.joint_names.size();
   const std::size_t commands = joints * transport::kMitFields.size();
   if (command_interfaces_.size() != commands || state_interfaces_.size() != joints) {
     RCLCPP_ERROR(
@@ -123,7 +124,7 @@ controller_interface::CallbackReturn MitImpedanceController::on_activate(
     if (!position || !std::isfinite(*position)) {
       RCLCPP_ERROR(
         get_node()->get_logger(), "on_activate: no measured position for '%s'",
-        joint_names_[j].c_str());
+        parameters_.joint_names[j].c_str());
       return controller_interface::CallbackReturn::ERROR;
     }
     hold.joints[j] = joint_command(j, *position, 0.0, 0.0);
@@ -137,7 +138,7 @@ controller_interface::CallbackReturn MitImpedanceController::on_cleanup(
 {
   const std::scoped_lock lock{reference_mutex_};
   ref_sub_.reset();
-  joint_names_.clear();
+  parameters_ = {};
   return controller_interface::CallbackReturn::SUCCESS;
 }
 
@@ -166,8 +167,8 @@ MitImpedanceController::command_interface_configuration() const
 {
   controller_interface::InterfaceConfiguration config;
   config.type = controller_interface::interface_configuration_type::INDIVIDUAL;
-  config.names.reserve(joint_names_.size() * transport::kMitFields.size());
-  for (const auto & joint : joint_names_) {
+  config.names.reserve(parameters_.joint_names.size() * transport::kMitFields.size());
+  for (const auto & joint : parameters_.joint_names) {
     for (const auto & field : transport::kMitFields) {
       config.names.push_back(interface_name(joint, field.name));
     }
@@ -181,8 +182,8 @@ MitImpedanceController::state_interface_configuration() const
   // Each joint's position, for the hold on_activate() commands.
   controller_interface::InterfaceConfiguration config;
   config.type = controller_interface::interface_configuration_type::INDIVIDUAL;
-  config.names.reserve(joint_names_.size());
-  for (const auto & joint : joint_names_) {
+  config.names.reserve(parameters_.joint_names.size());
+  for (const auto & joint : parameters_.joint_names) {
     config.names.push_back(interface_name(joint, hardware_interface::HW_IF_POSITION));
   }
   return config;
@@ -202,7 +203,8 @@ controller_interface::return_type MitImpedanceController::update(
   }
 
   // Command interfaces are ordered: [joint0/pos, joint0/vel, ..., jointN/damping]
-  for (std::size_t j = 0U; j < joint_names_.size(); ++j) {
+  const std::size_t joints = parameters_.joint_names.size();
+  for (std::size_t j = 0U; j < joints; ++j) {
     const std::size_t base = j * transport::kMitFields.size();
     for (std::size_t f = 0U; f < transport::kMitFields.size(); ++f) {
       const double value = reference->joints[j].*transport::kMitFields[f].member;
@@ -233,14 +235,15 @@ std::string MitImpedanceController::interface_name(
 MitImpedanceController::ReferenceOrError MitImpedanceController::make_reference(
   const sensor_msgs::msg::JointState & msg) const
 {
+  const auto & joint_names = parameters_.joint_names;
   ReferenceFrame frame{};
   std::bitset<transport::kMaxJoints> named;
   for (std::size_t i = 0U; i < msg.name.size(); ++i) {
-    const auto joint = std::ranges::find(joint_names_, msg.name[i]);
-    if (joint == joint_names_.end()) {
+    const auto joint = std::ranges::find(joint_names, msg.name[i]);
+    if (joint == joint_names.end()) {
       continue;
     }
-    const auto j = static_cast<std::size_t>(joint - joint_names_.begin());
+    const auto j = static_cast<std::size_t>(joint - joint_names.begin());
     if (named.test(j)) {
       return std::format("names '{}' twice", msg.name[i]);
     }
@@ -251,9 +254,9 @@ MitImpedanceController::ReferenceOrError MitImpedanceController::make_reference(
     frame.joints[j] = joint_command(
       j, msg.position[i], value_or_zero(msg.velocity, i), value_or_zero(msg.effort, i));
   }
-  for (std::size_t j = 0U; j < joint_names_.size(); ++j) {
+  for (std::size_t j = 0U; j < joint_names.size(); ++j) {
     if (!named.test(j)) {
-      return std::format("lacks '{}'", joint_names_[j]);
+      return std::format("lacks '{}'", joint_names[j]);
     }
   }
   return frame;
@@ -266,8 +269,8 @@ transport::JointCommand MitImpedanceController::joint_command(
     .position_rad = position,
     .velocity_rad_s = velocity,
     .effort_nm = effort,
-    .stiffness_nm_rad = kp_[j],
-    .damping_nm_s_rad = kd_[j],
+    .stiffness_nm_rad = parameters_.kp[j],
+    .damping_nm_s_rad = parameters_.kd[j],
   };
 }
 
