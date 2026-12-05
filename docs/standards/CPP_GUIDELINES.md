@@ -141,8 +141,7 @@ The real-time path is `read()`, controller `update()`, `write()`, `SafetyKernel`
   - an object whose deleter lives in a loader is declared **after** the loader
     (`loader_` / `transport_` in `HumanoidActuatorSystem`);
   - a subscription, thread, or executor is declared **after** every member its callback
-    touches, so it is torn down first (`ref_sub_` in `MitImpedanceController`,
-    `ground_truth_` after `sim_node_`).
+    touches, so it is torn down first (`ground_truth_` after `sim_node_`).
   Leave a comment wherever the order is load-bearing.
 - Qualify MuJoCo C enumerators with their enum type (`mjtObj::mjOBJ_BODY`) instead of wrapping
   them. Include `<mujoco/mujoco.h>` only in `.cpp` files; headers forward-declare `mjModel_` and
