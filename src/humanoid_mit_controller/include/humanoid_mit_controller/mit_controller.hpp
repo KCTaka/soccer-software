@@ -17,7 +17,6 @@
 #include <chrono>
 #include <cstdint>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -87,6 +86,18 @@ private:
     std::vector<double> kd;  // N*m*s/rad
   };
 
+  /// One configuration's reference input: everything the subscription callback touches. The
+  /// callback holds its own reference, so one the executor still runs after on_cleanup() or a
+  /// reconfigure works on its own configuration, never on the controller. The node's default
+  /// callback group is mutually exclusive, so the callback is the buffer's only producer.
+  struct ReferenceInput
+  {
+    Parameters parameters;
+    ReferenceBuffer buffer;
+    // Rate-limits the callback's warnings. Steady, because ROS time can stand still or step back.
+    rclcpp::Clock log_clock{RCL_STEADY_TIME};
+  };
+
   /// Builds the full interface name: "joint_name/suffix".
   static std::string interface_name(
     const std::string & joint, std::string_view suffix);
@@ -94,26 +105,20 @@ private:
   /// The reference `msg` gives this controller's joints, matched by name, or why it gives none: a
   /// joint missing, named twice or without a position. Other joints' names are ignored, and a
   /// velocity or effort that `msg` leaves out is zero.
-  ReferenceOrError make_reference(const sensor_msgs::msg::JointState & msg) const;
+  static ReferenceOrError make_reference(
+    const Parameters & parameters, const sensor_msgs::msg::JointState & msg);
 
-  /// Joint j's tuple: these targets with this controller's gains.
-  transport::JointCommand joint_command(
-    std::size_t j, double position, double velocity, double effort) const;
+  /// Joint j's tuple: these targets with joint j's gains from `parameters`.
+  static transport::JointCommand joint_command(
+    const Parameters & parameters, std::size_t j, double position, double velocity, double effort);
 
   // --- Parameters ---
   std::unique_ptr<mit_controller_parameters::ParamListener> param_listener_;
-  Parameters parameters_;
 
-  // --- Non-real-time reference ingress ---
-  // Held by the reference callback and by every transition that sets ref_sub_ or what the callback
-  // reads: resetting a subscription does not wait for its callback, which the executor may already
-  // run on another thread. update() never takes it.
-  std::mutex reference_mutex_;
-  ReferenceBuffer reference_buffer_;
-  // Rate-limits the callback's warnings. Steady, because ROS time can stand still or step back.
-  rclcpp::Clock log_clock_{RCL_STEADY_TIME};
-  // Declared after everything its callback uses (parameters_, the mutex, reference_buffer_,
-  // log_clock_): members are destroyed in reverse order, so the subscription is torn down first.
+  // --- Reference ingress ---
+  // Replaced by on_configure() and released by on_cleanup()/on_error(), so null while unconfigured.
+  // Nothing else writes it, and update() and on_activate() never run while it changes.
+  std::shared_ptr<ReferenceInput> input_;
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr ref_sub_;
 };
 

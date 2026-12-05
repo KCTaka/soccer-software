@@ -206,8 +206,8 @@ TEST_F(MitController, ActivationFailsWithoutAFiniteMeasuredPosition)
   EXPECT_NE(activate(), State::PRIMARY_STATE_ACTIVE);
 }
 
-// Cleanup clears what the reference callback reads, and a failed transition leaves the controller
-// unconfigured too, for a configure that rewrites it. Neither may leave the callback subscribed.
+// Cleanup and a failed transition both leave the controller unconfigured, which takes no
+// references: neither may leave the callback subscribed.
 TEST_F(MitController, CleanupUnsubscribesFromReferences)
 {
   ASSERT_EQ(publisher_->get_intra_process_subscription_count(), 1U);
